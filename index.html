@@ -1,0 +1,380 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>粒子圣诞树</title><meta name="description" content="点亮一棵粒子圣诞树，旋转星光，轻点发现熊猫与节日礼物。">
+<meta property="og:type" content="website"><meta property="og:locale" content="zh_CN">
+<meta property="og:title" content="粒子圣诞树 · 星光贺卡">
+<meta property="og:description" content="点亮圣诞树，轻点星光，让礼物飞向你。">
+<meta property="og:url" content="https://bunachidangfan.github.io/particle-christmas-tree/">
+<meta property="og:image" content="https://bunachidangfan.github.io/particle-christmas-tree/assets/share-978211beb5fa.jpg">
+<meta property="og:image:alt" content="圣诞贺卡中的熊猫插画">
+<link rel="icon" href="./favicon.svg" type="image/svg+xml"><style>body {
+  background: #08090d;
+  color: #f5ecd8;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+.screen {
+  box-sizing: border-box;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100vh;
+  padding-bottom: calc(118px + env(safe-area-inset-bottom));
+  background: #122b35;
+}
+
+.stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 80%, #254b5c 0%, #122b35 74%);
+}
+.screen.purple-theme { background: #100e24; }
+.purple-theme .stage { background: #10102a; }
+.scene {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.title {
+  position: absolute;
+  z-index: 1;
+  top: calc(var(--top-inset) + 12px);
+  left: max(env(safe-area-inset-left), clamp(12px, 2.6vw, 32px));
+  display: block;
+  width: 31%;
+  max-width: 265px;
+  height: auto;
+  pointer-events: none;
+}
+.stage-message,
+.caption {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  color: #fff0be;
+  text-align: center;
+  font-size: 15px;
+  line-height: 1.6;
+  text-shadow: 0 2px 8px #101f27;
+}
+.stage-message { top: 45%; }
+.caption {
+  bottom: 73px;
+  z-index: 1;
+  letter-spacing: 0.05em;
+  pointer-events: none;
+}
+
+.controls {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: calc(clamp(34px, 8.5vh, 72px) + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  width: min(76%, 300px);
+}
+.controls[hidden], .open-card[hidden] { display: none; }
+
+.transport {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+}
+
+.progress {
+  display: block;
+  width: 100%;
+  margin: 5px 0 0;
+}
+
+button.open-card {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  top: 0;
+  width: 168px;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0 10px;
+  min-height: 46px;
+  border: 1px solid #f0d3a1;
+  border-radius: 10px;
+  background: #e5c489;
+  color: #302414;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 44px;
+  white-space: nowrap;
+  transition: opacity 310ms ease, width 310ms cubic-bezier(.18,.83,.27,1),
+    transform 310ms cubic-bezier(.18,.83,.27,1);
+}
+button.open-card::after { border: 0; }
+button.open-card[disabled]:not(.opening) { opacity: 0.5; }
+button.open-card:active, button.open-card.open-pressed { transform: translateX(-50%) scale(.97); }
+button.open-card.opening { width: 124px; opacity: 0; pointer-events: none; }
+
+.transport .play, .lights-toggle, .progress {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 260ms ease, visibility 260ms;
+}
+.active .transport .play, .active .lights-toggle, .active .progress {
+  visibility: visible;
+  opacity: 1;
+}
+button.lights-toggle {
+  position: absolute;
+  right: 0;
+  min-width: 54px;
+  min-height: 36px;
+  margin: 0;
+  padding: 0 8px;
+  border: 1px solid #9d88a1;
+  border-radius: 8px;
+  background: #151b2b;
+  color: #f1d6a6;
+  font-size: 13px;
+  line-height: 34px;
+  touch-action: none;
+}
+button.lights-toggle::after { border: 0; }
+.lights-drawer {
+  position: absolute;
+  inset: auto 0 calc(100% + 10px);
+  z-index: 4;
+  padding: 4px;
+  border: 1px solid #8d7890;
+  border-radius: 10px;
+  background: #14192b;
+  opacity: var(--drawer-opacity, 0);
+  transform: translateY(var(--drawer-offset, 56px));
+  transition: opacity 190ms ease, transform 250ms cubic-bezier(.2,.85,.28,1);
+  pointer-events: none;
+}
+.lights-drawer.expanded { pointer-events: auto; max-height: 54vh; overflow-y: auto; }
+.settings { padding: 6px 8px; font-size: 13px; color: #e7ddef; }
+.setting-row { display: flex; gap: 10px; align-items: center; justify-content: space-between; min-height: 36px; }
+.bloom-slider { flex: 1; min-width: 70px; }
+.quality-options { display: flex; }
+button.quality { font-size: 12px; padding: 2px 7px; margin: 0; color: #d9c8e0; background: transparent; }
+button.quality.chosen { color: white; background: #553c66; }
+.audio-note { color: #c1b2ce; font-size: 12px; }
+.loading::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #634b70; border-top-color: #efd59c; margin-right: 8px; animation: waiting .9s linear infinite; }
+@keyframes waiting { to { transform: rotate(360deg); } }
+.lights-drawer.dragging { transition: none; pointer-events: none; }
+.controls:not(.active) .lights-drawer { display: none; }
+.styles {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+.selection-plate {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 33.3333%;
+  box-sizing: border-box;
+  border: 1px solid #8b7961;
+  border-radius: 8px;
+  background: #e6c78a18;
+  transition: transform 230ms cubic-bezier(.2,.85,.28,1);
+}
+
+button.play,
+button.style-choice {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 40px;
+  padding: 0 8px;
+  margin: 0;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+button.play::after,
+button.style-choice::after { border: 0; }
+button.style-choice {
+  flex: 1 1 0;
+  min-height: 36px;
+  min-width: 62px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #bfd1d6;
+  font-size: 13px;
+  font-weight: 500;
+}
+button.style-choice.selected {
+  color: #f3d9a6;
+}
+button.style-choice.choice-pressed { opacity: 0.78; }
+button.play {
+  flex: 0 0 124px;
+  width: 124px;
+  min-height: 44px;
+  border: 1px solid #f0d3a1;
+  background: #e5c489;
+  color: #302414;
+}
+button.play.play-pressed { background: #f2d7a6; }
+button.play[disabled],
+button.style-choice[disabled] { opacity: 0.56; }
+
+.icon { width: 14px; height: 14px; position: relative; box-sizing: border-box; }
+.icon-play::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 1px;
+  border-top: 6px solid transparent;
+  border-bottom: 6px solid transparent;
+  border-left: 9px solid currentColor;
+}
+.icon-pause::before {
+  content: "";
+  display: block;
+  height: 12px;
+  margin: 1px 3px;
+  border-left: 2px solid currentColor;
+  border-right: 2px solid currentColor;
+}
+.icon-replay {
+  border: 1.5px solid currentColor;
+  border-left-color: transparent;
+  border-radius: 50%;
+}
+.icon-replay::before {
+  content: "";
+  position: absolute;
+  left: -2px;
+  top: 1px;
+  width: 4px;
+  height: 4px;
+  border-left: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+}
+
+@media (max-height: 640px) {
+  .title { top: calc(var(--top-inset) + 8px); }
+}
+
+@media (min-width: 1000px) and (min-aspect-ratio: 4/3) {
+  .screen { padding-bottom: 0; }
+  .title { top: 24px; }
+  .controls {
+    position: absolute;
+    top: 28px;
+    right: 20px;
+    bottom: auto;
+    left: auto;
+    transform: none;
+    width: clamp(216px, 17vw, 248px);
+    margin: 0;
+  }
+  .controls:not(.active), .controls.launching {
+    top: auto;
+    right: auto;
+    left: 50%;
+    bottom: 12%;
+    transform: translateX(-50%);
+  }
+  .controls.launching .play, .controls.launching .lights-toggle, .controls.launching .progress {
+    visibility: hidden;
+  }
+  .lights-drawer { top: calc(100% + 10px); bottom: auto; }
+  button.lights-toggle { min-width: 44px; padding: 0 6px; }
+  .caption { bottom: 27px; }
+}
+
+body{margin:0;overflow:hidden}.screen{height:100dvh}button:not(:disabled){cursor:pointer}button:focus-visible{outline:2px solid #fff1bc;outline-offset:3px}
+input.progress { appearance:none; height:24px; padding:0; background:transparent; cursor:pointer; touch-action:none; }
+input.progress::-webkit-slider-runnable-track {height:4px;border-radius:4px;background:linear-gradient(to right,#e5c489 var(--played,0%),#574e48 var(--played,0%));}
+input.progress::-moz-range-track {height:4px;border-radius:4px;background:linear-gradient(to right,#e5c489 var(--played,0%),#574e48 var(--played,0%));}
+input.progress::-webkit-slider-thumb {appearance:none;width:13px;height:13px;margin-top:-4.5px;border-radius:50%;background:#ffe3af;border:1px solid #ffe8bd;}
+input.progress::-moz-range-thumb {width:13px;height:13px;border-radius:50%;background:#ffe3af;border:1px solid #ffe8bd;}
+input.progress:focus-visible {outline:2px solid #fff1bc;outline-offset:2px;border-radius:6px;}
+.scene { touch-action:none; }
+.settings select, .settings button { background:#27212f; color:#eee4f0; border:1px solid #65556e; border-radius:5px; padding:3px 6px; }
+.settings input {accent-color:#b98bdb;}
+.settings input[type=range] {width:56%;}
+.settings select {max-width:64%;}
+.settings button {font-size:12px;}
+.audio-note:empty, #message:empty {display:none;}
+@media (any-pointer:fine) {
+  .scene.orbit-enabled {cursor:grab;}
+  .scene.orbit-enabled.dragging {cursor:grabbing;}
+}
+.gesture-hint{position:absolute;bottom:100%;margin-bottom:8px;width:100%;color:#e7ddce;text-align:center;font-size:12px;pointer-events:none}.controls.active .gesture-hint{display:none}@media(prefers-reduced-motion:reduce){*,*::before{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html, body { max-width: 100%; overflow-x: hidden; }
+img, video { max-width: 100%; height: auto; }
+iframe, embed, object { max-width: 100%; }
+.lights-drawer, .settings, .setting-row { box-sizing: border-box; min-width: 0; max-width: 100%; }
+
+/* Phones and small/portrait screens: everything outside the desktop layout */
+@media not all and (min-width: 1000px) and (min-aspect-ratio: 4/3) {
+  .stage-message, .caption { font-size: 16px; }
+  button.open-card { font-size: 16px; }
+  button.play { font-size: 16px; }
+  button.lights-toggle { min-height: 44px; min-width: 54px; font-size: 16px; line-height: 42px; }
+  button.style-choice { min-height: 44px; font-size: 16px; }
+  /* Larger hit area for the seek bar without moving the layout */
+  input.progress { height: 44px; margin: 0 0 -15px; }
+  .settings { font-size: 16px; }
+  .setting-row { min-height: 44px; }
+  .settings select, .settings button { min-height: 44px; font-size: 16px; }
+  .settings input[type=range] { min-height: 44px; min-width: 0; }
+  .settings input[type=checkbox] { width: 22px; height: 22px; margin: 11px; }
+  .audio-note { font-size: 16px; line-height: 1.5; }
+  button.quality { min-height: 44px; font-size: 16px; }
+  .lights-drawer.expanded { max-height: min(54vh, calc(100dvh - 140px)); overscroll-behavior: contain; }
+}
+
+/* Touch screens that use the desktop layout (e.g. tablets in landscape) */
+@media (pointer: coarse) and (min-width: 1000px) and (min-aspect-ratio: 4/3) {
+  button.lights-toggle { min-height: 44px; min-width: 44px; line-height: 42px; }
+  button.style-choice { min-height: 44px; }
+  .setting-row, .settings select, .settings button { min-height: 44px; }
+  input.progress { height: 44px; margin: -5px 0 -15px; }
+}
+</style></head><body>
+<main class="screen">
+  <section class="stage">
+    <canvas id="scene" class="scene" aria-hidden="true"></canvas>
+    <img class="title" src="./assets/christmas-title-b86857afa052.webp" alt="圣诞快乐">
+    <div id="message" class="stage-message loading" role="status">正在准备动画…</div>
+    <div id="caption" aria-live="polite" aria-atomic="true" class="caption"></div>
+  </section>
+  <aside id="controls" class="controls" aria-label="播放与灯光">
+    <div class="gesture-hint">拖动旋转 · 双指缩放 · 轻点迸出礼物</div><div class="transport">
+      <button id="open-card" class="open-card" type="button" disabled>✦ 点亮圣诞树</button>
+      <button class="play" id="play"><span id="icon" aria-hidden="true"></span><span id="label"></span></button>
+      <button id="lights-toggle" class="lights-toggle" aria-controls="lights-drawer" aria-expanded="false">灯光</button>
+    </div>
+    <input type="range" class="progress" id="progress" min="0" max="400" step="1" value="0" aria-label="播放进度">
+    <div id="lights-drawer" class="lights-drawer" aria-hidden="true"><div class="styles">
+      <div id="selection-plate" class="selection-plate" aria-hidden="true"></div>
+      <button class="style-choice" id="festive">彩灯</button>
+      
+      <button class="style-choice" id="purple">紫星</button>
+      <button class="style-choice" id="cyber">霓虹</button>
+    </div><div class="settings">
+      <label class="setting-row">辉光<input id="bloom" type="range" min="0" max="150" value="80"></label>
+      <label class="setting-row">粒子画质<select id="quality"><option value="auto">自动</option><option value="low">低配</option><option value="high">高配</option></select></label>
+      <label class="setting-row">自转<input id="spin" type="checkbox" checked></label>
+      <label class="setting-row">雪花<input id="snow" type="checkbox" checked></label>
+      <label class="setting-row">音频律动<select id="audio-mode"><option value="off">关闭</option><option value="demo">内置节拍</option><option value="file">本地音乐</option><option value="mic">麦克风</option></select></label>
+      <button type="button" id="choose-song" hidden>更换音乐</button>
+      <input type="file" id="music-file" accept="audio/*,.wav,.mp3,.m4a" hidden>
+      <div class="audio-note" id="audio-status" role="status"></div>
+    </div></div>
+  </aside>
+</main><script src="./local-preview.js"></script><script type="module" src="./js/app.js"></script></body></html>
