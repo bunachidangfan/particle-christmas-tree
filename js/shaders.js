@@ -114,6 +114,7 @@ const particles = {
     uniform float u_pixel;
     uniform float u_festive;
     uniform float u_purple;
+    uniform float u_reveal, u_visibility, u_pulse;
     uniform float u_lighting;
     uniform float u_flash;
     uniform float u_bulbScale, u_bloom, u_cyber, u_burstAge;
@@ -183,6 +184,16 @@ const particles = {
         vec3 violet = mix(spin(a_violetFrom.xyz, u_turn.x), spin(a_violetTo.xyz, u_turn.y), u_mix);
         p = mix(p, violet, u_purple);
       }
+      // Keep the star and its halo anchored while successive rings spiral down.
+      float anchor = float(a_from.w == 2.0 || a_from.w == 11.0);
+      float delay = clamp((2.93-p.y)/6.15,0.0,1.0)*0.76;
+      float jitter = 0.065*a_seed.x;
+      float settled = max(anchor,smoothstep(delay+jitter,delay+0.24,u_reveal));
+      float fall = 1.0-settled;
+      p = spin(p,2.6*fall);
+      p.xz *= 1.0+0.3*fall;
+      p.y += (1.25+0.5*a_seed.y)*fall;
+      p.xy *= vec2(1.0+u_pulse,1.0+0.74*u_pulse);
       float wave = u_phase * 25.132741 + a_seed.y * 48.0;
       float flutter = 0.026 * sin(wave);
       p.xy += vec2(flutter, flutter * cos(wave));
@@ -216,21 +227,21 @@ const particles = {
       float height = clamp((p.y + 2.72) / 5.65, 0.0, 0.98);
       float lit = smoothstep(height, height + 0.02, u_lighting);
       v_color *= mix(0.28 + star * 0.16 - ribbon * 0.10, 1.0, mix(lit, step(1.0, u_lighting), star));
-      v_color *= mix(1.0, 0.33 + 0.67 * smoothstep(-1.4, 0.9, p.z), ribbon);
+      v_color *= mix(1.0, (0.5 + 0.5 * smoothstep(-1.4, 0.9, p.z)) * (1.1 + 0.23*cos(p.y*4.0-u_phase*168.0)), ribbon);
       v_color *= 1.0 + u_flash * star * 1.65;
       vec3 haloTint = mix(vec3(1.0, 0.72, 0.31), vec3(0.56, 0.44, 1.0), u_purple);
-      v_color = mix(v_color, haloTint * (0.18 + 0.20 * u_flash) * lit * u_bloom, halo);
+      v_color = mix(v_color, haloTint * (0.18 + 0.43 * u_flash) * max(0.5,lit) * u_bloom, halo);
       float diameter = 1.98 + 1.18 * a_seed.x + 2.2 * glint + (1.7 + 1.5 * u_flash) * star
         + (1.05 + 1.4 * a_seed.x) * light * u_bulbScale;
       diameter *= mix(1.0,mix(1.35,0.78,height),u_purple*inRange(roles,5.5,6.5));
       diameter *= 1.0 + u_audio.x * inRange(roles,5.5,9.5);
       diameter += 2.8 * light;
       diameter = mix(diameter, 1.6 + 0.9 * a_seed.x + 0.42 * u_purple, ribbon);
-      diameter = mix(diameter, 80.0 + 24.0 * u_flash, halo);
+      diameter = mix(diameter, 92.0 + 64.0 * u_flash, halo);
       float dust = inRange(roles, 12.5, 13.5);
       float foreground = smoothstep(0.0, 3.0, p.z);
       diameter = mix(diameter, 1.3 + 2.5 * foreground + a_seed.x, dust);
-      v_color *= mix(1.0, mix(0.29, 0.47, foreground), dust);
+      v_color *= mix(1.0, mix(0.45, 0.68, foreground), dust);
       float head = step(11.5, a_from.w) * (1.0 - step(12.5, a_from.w));
       v_color = mix(v_color, mix(vec3(2.4, 1.9, 1.0), vec3(1.7, 1.5, 2.6), u_purple), head);
       // Enlarge selected sprites while preserving the diameter of their sharp core.
@@ -238,6 +249,7 @@ const particles = {
       accent = max(accent * (1.0 - max(dust, halo)),head) * u_bloom;
       float spread = 1.0 + 2.8 * accent;
       v_glow = vec2(spread, 0.13 * accent);
+      v_color *= settled * u_visibility * mix(1.0,0.26+0.74*smoothstep(0.0,0.18,u_reveal),anchor);
       gl_PointSize = mix(diameter, 14.0, head) * spread * u_pixel * perspective;
     }
   `,

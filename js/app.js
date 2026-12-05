@@ -14,6 +14,9 @@ page.setData=(patch)=>{
   document.querySelector('.screen').style.setProperty('--top-inset',d.topInset+'px')
   document.querySelector('.screen').classList.toggle('purple-theme',d.style==='purple')
   by('bloom').value=d.bloom
+  by('muted').checked=d.muted
+  by('intro-mute').textContent=d.muted?'已静音 · 点击开启声音':'开场铃音已开启 · 点击静音'
+  by('intro-mute').setAttribute('aria-pressed',String(d.muted))
   by('spin').checked=d.spin
   by('snow').checked=d.snow
   by('quality').value=d.quality
@@ -43,6 +46,7 @@ page.setData=(patch)=>{
   toggle.disabled=!d.opened
   toggle.setAttribute('aria-expanded',String(d.drawerOpen))
   drawer.setAttribute('aria-hidden',String(!d.drawerOpen))
+  document.querySelector('.gesture-hint').style.visibility=d.drawerOpen?'hidden':'visible'
   drawer.inert=!d.drawerOpen
   drawer.classList.toggle('expanded',d.drawerOpen)
   drawer.classList.toggle('dragging',d.drawerDragging)
@@ -62,7 +66,8 @@ by('open-card').onclick=()=>{
   if (query.get('audio')==='mic' && !mobile && by('audio-mode').querySelector('[value="mic"]')) page.selectAudio('mic')
 }
 by('bloom').oninput=e=>page.setOption('bloom',e.target.valueAsNumber)
-for(const key of ['spin','snow']) by(key).onchange=e=>page.setOption(key,e.target.checked)
+by('intro-mute').onclick=()=>page.setOption('muted',!page.data.muted)
+for(const key of ['spin','snow','muted']) by(key).onchange=e=>page.setOption(key,e.target.checked)
 by('quality').onchange=e=>page.setOption('quality',e.target.value)
 const picker=by('music-file')
 function pickFile() {picker.value=''; picker.click()}
@@ -96,9 +101,11 @@ canvas.onpointermove=e=>{
     const [x,y]=r.worldPoint(p.x,p.y)
     r.cursorPoint[0]=x; r.cursorPoint[1]=y
     r.cursorTarget=r.canOrbit?1:0
+    page.hoverUntil=Date.now()+850
+    if(page.frame==null)page.render()
   }
 }
-canvas.onpointerleave=()=>{if(page.renderer)page.renderer.cursorTarget=0}
+canvas.onpointerleave=()=>{if(page.renderer){page.renderer.cursorTarget=0;page.hoverUntil=Date.now()+850;page.render()}}
 function endContact(e){
   if(!contacts.delete(e.pointerId))return
   if(e.type==='pointerup')page.sceneEnd({touches:[...contacts.values()],changedTouches:[local(e)]})
@@ -200,7 +207,18 @@ page.onLoad(Object.fromEntries(query))
 applyMotion()
 page.onShow()
 requestAnimationFrame(()=>requestAnimationFrame(()=>page.onReady()))
-window.previewState=()=>({
+window.addEventListener('keydown',e=>{
+  if(e.altKey||e.ctrlKey||e.metaKey||e.target.closest?.('input,select,textarea,[contenteditable]'))return
+  if(e.code==='Space'){
+    if(e.target.closest?.('button') && e.target.closest('button').id!=='play')return
+    e.preventDefault()
+    if(!e.repeat) (page.data.opened ? page.togglePlayback() : by('open-card').click())
+  }else if(page.data.opened && ['ArrowLeft','ArrowRight'].includes(e.key)){
+    e.preventDefault()
+    page.seekBy(e.key==='ArrowLeft'?-2:2)
+  }
+})
+if(query.has('debug'))window.previewState=()=>({
   ...page.data, theme:page.themeAt(Date.now()),
   time:page.playback.time,
   orbit:page.orbitAngle, zoom:page.renderer?.zoom, gifts:page.renderer?.gifts.slots.filter(box=>box.active).length,

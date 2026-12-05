@@ -56,8 +56,8 @@ function ribbonPoint(level, purple = false, offset = 0) {
 
 function tree(purple = false) {
   const star = purple
-    ? [[0,0.48], [0.065,0.07], [0.34,0], [0.065,-0.07],
-      [0,-0.48], [-0.065,-0.07], [-0.34,0], [-0.065,0.07]]
+    ? [[0,0.48], [0.085,0.07], [0.34,0], [0.085,-0.07],
+      [0,-0.48], [-0.085,-0.07], [-0.34,0], [-0.085,0.07]]
     : starVertices(0.43)
   return points(604, (random, index) => {
     const fraction = index / config.particleCount
@@ -67,7 +67,7 @@ function tree(purple = false) {
       return [x, y + 2.93, (random() - 0.5) * 0.095, 2]
     }
     if (fraction < 0.093) {
-      const radius = 0.16 * Math.sqrt(random())
+      const radius = 0.205 * Math.sqrt(random())
       const angle = random() * TAU
       return [radius * Math.cos(angle), -2.73 - random() * 0.49, radius * Math.sin(angle), purple ? 6 : 0]
     }
@@ -147,10 +147,17 @@ function readCanvasText(text, canvas) {
   const context = canvas.getContext('2d')
   context.clearRect(0, 0, width, height)
   context.fillStyle = '#fff'
-  context.font = 'bold 76px sans-serif'
   context.textAlign = 'center'
   context.textBaseline = 'middle'
-  context.fillText(text, width / 2, height / 2, width - 12)
+  // 逗号分句时排成两行，避免整句被压扁成一条细带
+  const lines = text.split('，').filter(Boolean)
+  const size = lines.length > 1 ? 52 : 76
+  const pitch = size * 1.2
+  context.font = `bold ${size}px sans-serif`
+  lines.forEach((line, index) => {
+    const y = height / 2 + (index - (lines.length - 1) / 2) * pitch
+    context.fillText(line, width / 2, y, width - 12)
+  })
   const rgba = context.getImageData(0, 0, width, height).data
   const ink = []
   for (let y = 0; y < height; y += 2) {
@@ -191,7 +198,7 @@ function textFigure(text, fallback, canvas, seed) {
     minY = Math.min(y, minY)
     maxY = Math.max(y, maxY)
   })
-  const scale = Math.min(5.24 / Math.max(1, maxX - minX), (text === config.title ? 2.35 : 1.4) / Math.max(1, maxY - minY))
+  const scale = Math.min(4.8 / Math.max(1, maxX - minX), (text === config.title ? 2.35 : 1.4) / Math.max(1, maxY - minY))
   const centerX = (maxX + minX) / 2
   const centerY = (maxY + minY) / 2
   return points(seed, (random) => {
@@ -201,15 +208,15 @@ function textFigure(text, fallback, canvas, seed) {
   })
 }
 
-function buildFigures(textCanvas) {
+function buildFigures(textCanvas, includeHeart = true) {
   return {
     tree: tree(),
     purpleTree: tree(true),
     cloud: cloud(),
-    title: textFigure(config.title, '愿星光落肩头，温暖伴朝夕', textCanvas, 85),
+    title: textFigure(config.title, '星光落肩，温暖朝夕', textCanvas, 85),
     message: textFigure(config.message, '圣诞快乐', textCanvas, 107),
     flag: flag(),
-    heart: heart()
+    ...(includeHeart ? { heart: heart() } : {})
   }
 }
 

@@ -4,8 +4,10 @@ import { duration, mix, ramp, sample, photoFocus } from './timeline.js'
 import * as shaders from './shaders.js'
 
 import { Gifts, shader as giftShader } from './gifts.js'
+import * as fireworks from './fireworks.js'
 import { tuning } from './rhythm.js'
 const TAU = Math.PI * 2
+const heartStart = config.shots[config.shots.findIndex(row=>row[1]==='heart')-1][0]
 
 function pipeline(gl, source, attributes, uniforms) {
   const program = gl.createProgram()
@@ -48,30 +50,36 @@ function turn(shape, phase, orbit = 0) {
 }
 
 const ornamentSpots = [
-  { tree: [-0.43, -0.81, 1.26], cloud: [-1.23, 0.50, 1.14], angle: -0.12, photo: 0, size: 0.77, lead: true },
-  { tree: [0.78, -0.14, 0.82], cloud: [1.63, 0.94, 0.82], angle: 0.16, photo: 1, size: 0.44 },
-  { tree: [0.87, -1.87, 1.27], cloud: [1.38, -1.24, 1.38], angle: 0.08, photo: 2, size: 0.41 },
-  { tree: [-0.35, 1.21, 0.46], cloud: [-0.91, 1.56, 0.5], angle: -0.12, photo: 1, size: 0.32 },
-  { tree: [-1.28, -2.25, 1.06], cloud: [-1.39, -1.57, 0.7], angle: -0.09, photo: 2, size: 0.36 }
+  { tree: [-0.83, -1.30, 1.41], cloud: [-1.23, 0.50, 1.14], angle: -0.12, photo: 0, size: 0.60, lead: true },
+  { tree: [0.82, -0.14, 0.91], cloud: [1.63, 0.94, 0.82], angle: 0.16, photo: 1, size: 0.44 },
+  { tree: [1.76, -1.87, -0.79], cloud: [1.38, -1.24, 1.38], angle: 0.08, photo: 2, size: 0.41 },
+  { tree: [-0.52, 1.21, -0.12], cloud: [-0.91, 1.56, 0.5], angle: -0.12, photo: 1, size: 0.32 },
+  { tree: [-0.29, -2.25, -2.03], cloud: [-1.39, -1.57, 0.7], angle: -0.09, photo: 2, size: 0.36 }
 ]
 
-function ornamentPose(shape, spot, phase, orbit) {
+function ornamentPose(shape, spot, phase, orbit, reveal) {
   const cloud = shape === 'cloud'
-  const [x, y, z] = cloud ? spot.cloud : spot.tree
-  const angle = cloud ? 0.55 * Math.sin(phase * TAU * 3) + orbit : turn('tree', phase, orbit)
+  let [x, y, z] = cloud ? spot.cloud : spot.tree
+  const delay = Math.min(1,(2.93-y)/6.15)*.76
+  const settled = ramp(reveal,delay,delay+.24)
+  const fall = 1-settled
+  x *= 1+.3*fall
+  z *= 1+.3*fall
+  y += 1.5*fall
+  const angle = cloud ? 0.55 * Math.sin(phase * TAU * 3) + orbit : turn('tree', phase, orbit)+2.6*fall
   const depth = -x * Math.sin(angle) + z * Math.cos(angle)
   const perspective = 12 / (12 - depth)
   return {
     x: (x * Math.cos(angle) + z * Math.sin(angle)) * perspective,
     y: y * perspective,
     size: spot.size * (cloud ? 1.27 : 1) * perspective,
-    opacity: mix(0.25, 0.92, ramp(depth, -0.4, 0.4)),
+    opacity: settled * mix(0.05, 0.92, ramp(depth, -0.4, 0.4)),
     angle: spot.angle + Math.sin(angle) * 0.18
   }
 }
 
 class Renderer {
-  constructor(canvas, textCanvas) {
+  constructor(canvas, textCanvas, overlayHeart = false) {
     this.canvas = canvas
     this.disposed = false
     const gl = canvas.getContext('webgl', { alpha: false, antialias: false, depth: false })
@@ -81,7 +89,10 @@ class Renderer {
     this.atmosphere = pipeline(gl, shaders.atmosphere, ['seed'],
       ['space', 'lift', 'pixel', 'phase', 'air', 'orbit', 'purple', 'wind'])
     this.particles = pipeline(gl, shaders.particles, ['from', 'to', 'violetFrom', 'violetTo', 'seed'],
-      ['space', 'lift', 'turn', 'color', 'mix', 'phase', 'pixel', 'festive', 'bulbScale', 'lighting', 'flash', 'purple', 'cyber', 'bloom', 'audio', 'pointer', 'burst', 'burstAge'])
+      ['space', 'lift', 'turn', 'color', 'mix', 'phase', 'pixel', 'festive', 'bulbScale', 'lighting', 'flash', 'purple', 'cyber', 'bloom', 'audio', 'pointer', 'burst', 'burstAge','reveal','visibility','pulse'])
+    this.fireworks = new fireworks.Fireworks()
+    this.sparkLayer = pipeline(gl,fireworks.shader,['pose','rgb'],['space','lift','pixel'])
+    this.sparkBuffer = buffer(gl,this.fireworks.vertices)
     this.gifts = new Gifts()
     this.giftLayer = pipeline(gl, giftShader, ['pose','ink'], ['space','lift','size','purple','cyber'])
     this.giftBuffer = buffer(gl,this.gifts.vertices)
@@ -98,7 +109,7 @@ class Renderer {
       ['space', 'lift', 'center', 'size', 'angle', 'picture', 'opacity', 'frame', 'round', 'ratio'])
     this.quad = buffer(gl, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]))
     this.figures = {}
-    const figures = buildFigures(textCanvas)
+    const figures = buildFigures(textCanvas,!overlayHeart)
     Object.keys(figures).forEach((name) => { this.figures[name] = buffer(gl, figures[name]) })
     const seeds = new Float32Array(config.particleCount * 2)
     let seed = 13921
@@ -177,12 +188,14 @@ class Renderer {
 
   launch(x, y, reduceCount) {
     this.burst = this.worldPoint(x,y)
+    this.fireworks.tap(...this.burst)
     this.gifts.launch(...this.burst, this.low || this.slow || reduceCount)
     this.burstAge = 0
     this.flashFrames = 2
   }
 
   resetEffects() {
+    this.fireworks.clear()
     this.gifts.clear()
     this.burstAge = 1
     this.flashFrames = 0
@@ -192,6 +205,12 @@ class Renderer {
   draw(time, idleTime, [festive, purple, cyber], lighting, flash, orbitAngle, options, rhythm, dt) {
     const gl = this.gl
     const scene = sample(time)
+    const seconds = time/config.playbackRate
+    const reveal = options.reveal
+    if (!this.figures.heart) {
+      if (scene.from === 'heart') scene.from = 'cloud'
+      if (scene.to === 'heart') scene.to = 'cloud'
+    }
     const low = options.quality === 'low' || (options.quality === 'auto' && this.slow)
     if (Boolean(this.low) !== Boolean(low)) {
       this.low = low
@@ -206,14 +225,16 @@ class Renderer {
     this.canOrbit = focus === 0 && (isVolume(scene.from) && scene.amount < 1 || isVolume(scene.to) && scene.amount > 0)
     const violetFigure = (shape) => this.figures[shape === 'tree' ? 'purpleTree' : shape]
     const phase = (time + idleTime) / duration
-    if (this.lastPhase == null || options.spin) this.spinPhase += phase - (this.lastPhase || 0)
-    this.lastPhase = phase
+    const rotationTime = time / duration
+    if (this.lastPhase == null || options.spin) this.spinPhase += rotationTime - (this.lastPhase || 0)
+    this.lastPhase = rotationTime
     const spin = this.spinPhase
     this.burstAge = Math.min(1, this.burstAge + dt / 1.45)
-    const follow = this.cursor[2] < 0.005 ? 1 : 1 - Math.exp(-dt*14)
+    const pointerDt = options.pointerDt ?? dt
+    const follow = this.cursor[2] < 0.005 ? 1 : 1 - Math.exp(-pointerDt*14)
     this.cursor[0] += (this.cursorPoint[0]-this.cursor[0])*follow
     this.cursor[1] += (this.cursorPoint[1]-this.cursor[1])*follow
-    this.cursor[2] += (this.cursorTarget - this.cursor[2]) * (1-Math.exp(-dt*9))
+    this.cursor[2] += (this.cursorTarget - this.cursor[2]) * (1-Math.exp(-pointerDt*9))
     const [bass, mid, treble] = rhythm.level
     const backdrop = this.background
     gl.disable(gl.BLEND)
@@ -261,8 +282,8 @@ class Renderer {
     gl.uniform1f(particles.params.mix, scene.amount)
     gl.uniform1f(particles.params.phase, phase)
     gl.uniform1f(particles.params.pixel, this.pixelRatio)
-    const opening = 1 - ramp(time, 8, 13)
-    const finale = ramp(time, duration - 3, duration)
+    const opening = 1 - ramp(time, 16, 21)
+    const finale = ramp(time, ...config.showPhotos)
     gl.uniform1f(particles.params.festive, festive * Math.max(opening, finale))
     gl.uniform1f(particles.params.purple, purple + cyber)
     gl.uniform1f(particles.params.cyber,cyber)
@@ -275,13 +296,20 @@ class Renderer {
     gl.uniform1f(particles.params.bulbScale, this.bulbScale)
     gl.uniform1f(particles.params.lighting, lighting)
     gl.uniform1f(particles.params.flash, flash)
-    for (const batch of this.batches) {
+    // The native app keeps its filled WebGL heart and follows the same beat as the web outline.
+    const heartWeight = mix(Number(scene.from==='heart'),Number(scene.to==='heart'),scene.amount)
+    const beat = (Math.max(0,(time-heartStart)/config.playbackRate-.35)/1.5)%1
+    const pulse = -.14*ramp(beat,.19,.29)+.22*ramp(beat,.29,.41)-.08*ramp(beat,.41,.66)
+    gl.uniform1f(particles.params.pulse,options.reduced ? 0 : heartWeight*pulse)
+    gl.uniform1f(particles.params.reveal,reveal)
+    gl.uniform1f(particles.params.visibility,1-(options.heartOpacity || 0))
+    if (options.heartOpacity !== 1) for (const batch of this.batches) {
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,batch.resource)
       const density = Math.min(options.particleLimit / config.particleCount,low ? 0.46 : 1)
       gl.drawElements(gl.POINTS,Math.max(1,Math.round(batch.count*density)),gl.UNSIGNED_SHORT,0)
     }
 
-    if (lighting > 0 && lighting < 1) {
+    if (!options.reduced && lighting > 0 && lighting < 1) {
       bind(gl, this.ribbonHead, particles.attrs.from, 4)
       bind(gl, this.ribbonHead, particles.attrs.to, 4)
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array([...ribbonPoint(lighting), 12]))
@@ -291,8 +319,27 @@ class Renderer {
       gl.drawArrays(gl.POINTS, 0, 1)
     }
 
-    if (scene.photoVisibility > 0) this.drawPhotos(time, scene, spin, lighting, orbit)
+    if (scene.photoVisibility > 0) this.drawPhotos(time, scene, spin, lighting, orbit, reveal)
     this.drawGifts(dt,purple,cyber)
+    if (!options.reduced) this.drawFireworks(seconds,dt,low,purple,cyber)
+  }
+
+  drawFireworks(seconds,dt,low,purple,cyber) {
+    const count=this.fireworks.sample(seconds,dt,this.space,this.lift,low,purple,cyber)
+    if (!count) return
+    const gl=this.gl, {program,attrs,params}=this.sparkLayer
+    gl.useProgram(program)
+    gl.blendFunc(gl.ONE,gl.ONE)
+    gl.bindBuffer(gl.ARRAY_BUFFER,this.sparkBuffer)
+    gl.bufferSubData(gl.ARRAY_BUFFER,0,this.fireworks.vertices.subarray(0,count*6))
+    for (const [location,offset] of [[attrs.pose,0],[attrs.rgb,12]]) {
+      gl.enableVertexAttribArray(location)
+      gl.vertexAttribPointer(location,3,gl.FLOAT,false,24,offset)
+    }
+    gl.uniform2fv(params.space,this.space)
+    gl.uniform1f(params.lift,this.lift)
+    gl.uniform1f(params.pixel,this.pixelRatio)
+    gl.drawArrays(gl.POINTS,0,count)
   }
 
   drawGifts(dt,purple,cyber) {
@@ -321,7 +368,7 @@ class Renderer {
     gl.drawArrays(gl.POINTS,0,count)
   }
 
-  drawPhotos(time, scene, phase, lighting, orbit) {
+  drawPhotos(time, scene, phase, lighting, orbit, reveal) {
     const gl = this.gl
     const { program, attrs, params } = this.photos
     gl.useProgram(program)
@@ -339,8 +386,8 @@ class Renderer {
     })).sort((left, right) => left.focus - right.focus)
     const scattering = scene.from === 'tree' && scene.to === 'cloud'
     for (const { card, spot, focus, delay } of cards) {
-      const from = ornamentPose(scene.from, spot, phase, orbit)
-      const to = ornamentPose(scene.to, spot, phase, orbit)
+      const from = ornamentPose(scene.from, spot, phase, orbit, reveal)
+      const to = ornamentPose(scene.to, spot, phase, orbit, reveal)
       const amount = scattering && delay ? ramp(scene.amount, delay, 1) : scene.amount
       const x = mix(mix(from.x, to.x, amount), 0, focus)
       const y = mix(mix(from.y, to.y, amount), -0.17, focus)
@@ -361,7 +408,7 @@ class Renderer {
         this.drawCard(card.peek, x + width * 0.26, y + height / 2 + mix(-peekHeight * 0.53, 0.38, rise),
           peekWidth, peekHeight, -0.12, opacity * rise, false, 0, 1)
       }
-      this.drawCard(card.image, x, y, width, height, angle, opacity, true, 1 - focus, ratio)
+      this.drawCard(card.image, x, y, width, height, angle, opacity, true, (1 - focus) ** 1.15, ratio)
     }
   }
 
@@ -391,11 +438,12 @@ class Renderer {
     Object.values(this.figures).forEach((resource) => gl.deleteBuffer(resource))
     gl.deleteBuffer(this.quad)
     this.batches.forEach(batch => gl.deleteBuffer(batch.resource))
+    gl.deleteBuffer(this.sparkBuffer)
     gl.deleteBuffer(this.giftBuffer)
     gl.deleteBuffer(this.seeds)
     gl.deleteBuffer(this.ribbonHead)
     gl.deleteBuffer(this.violetRibbonHead)
-    const layers = [this.background, this.atmosphere, this.particles, this.photos, this.giftLayer]
+    const layers = [this.background, this.atmosphere, this.particles, this.photos, this.giftLayer, this.sparkLayer]
     layers.forEach(({ program }) => gl.deleteProgram(program))
   }
 }

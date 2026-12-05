@@ -9,33 +9,33 @@ export default {
     green: [0.36, 1.0, 0.58],
     red: [1.0, 0.24, 0.31]
   },
-  title: '愿星光落肩头，温暖伴朝夕',
+  title: '星光落肩，温暖朝夕',
   message: '圣诞快乐',
   captions: [
-    { start: 0.6, end: 3.7, text: '愿星光落肩头，温暖伴朝夕' },
-    { start: 4.1, end: 7.7, text: '粒子圣诞树' }
+    { start: 8.2, end: 12.2, text: '星光落肩，温暖朝夕' },
+    { start: 12.8, end: 16, text: '粒子圣诞树' }
   ],
   // Each row is [time, figure, theme]; the scene holds between identical rows.
   shots: [
-    [0, 'tree', 'gold'], [8, 'tree', 'gold'],
-    [12.5, 'cloud', 'gold'], [22, 'cloud', 'gold'],
-    [27, 'cloud', 'blue'], [36, 'cloud', 'blue'],
-    [41, 'cloud', 'pink'], [50, 'cloud', 'pink'],
-    [55, 'tree', 'pink'], [58, 'tree', 'pink'],
-    [60, 'cloud', 'gold'], [63.2, 'title', 'gold'], [66.7, 'title', 'gold'],
-    [69, 'cloud', 'gold'], [72, 'message', 'green'], [75.6, 'message', 'green'],
-    [78, 'cloud', 'green'], [81, 'flag', 'red'], [84.6, 'flag', 'red'],
-    [87, 'cloud', 'red'], [90, 'heart', 'red'], [93, 'heart', 'red'],
-    [95, 'cloud', 'gold'], [98, 'tree', 'gold']
+    [0, 'tree', 'gold'], [16, 'tree', 'gold'],
+    [20.5, 'cloud', 'gold'], [30, 'cloud', 'gold'],
+    [35, 'cloud', 'blue'], [44, 'cloud', 'blue'],
+    [49, 'cloud', 'pink'], [58, 'cloud', 'pink'],
+    [63, 'tree', 'pink'], [69, 'tree', 'pink'],
+    [71, 'cloud', 'gold'], [74.2, 'title', 'gold'], [81.5, 'title', 'gold'],
+    [83.8, 'cloud', 'gold'], [86.8, 'message', 'green'], [90.4, 'message', 'green'],
+    [92.8, 'cloud', 'green'], [95.8, 'flag', 'red'], [99.4, 'flag', 'red'],
+    [101.8, 'cloud', 'red'], [104.8, 'heart', 'red'], [111.8, 'heart', 'red'],
+    [113.8, 'cloud', 'gold'], [118.8, 'tree', 'gold'], [124, 'tree', 'gold']
   ],
   photos: [
     { path: './assets/panda-4640e9cdc906.webp', width: 720, height: 540,
       peek: { path: './assets/panda-peek-7d6d7ad82233.webp', width: 400, height: 330 },
-      reveal: [13, 16, 20.5, 24] },
+      reveal: [21, 24, 28.5, 32] },
     { path: './assets/winter-092486147522.webp', width: 720, height: 540,
-      reveal: [37, 40, 45, 49.5] },
-    { path: './assets/night-e2a70c5870cb.webp', width: 720, height: 540 }
+      reveal: [46, 49, 53, 57.5] },
+    { path: './assets/night-e2a70c5870cb.webp', width: 720, height: 540, reveal: [35, 38, 42.5, 46] }
   ],
-  hidePhotos: [56, 59.7],
-  showPhotos: [95.5, 98]
+  hidePhotos: [67, 70.7],
+  showPhotos: [114.3, 118.8]
 }

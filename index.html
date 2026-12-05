@@ -1,4 +1,5 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>粒子圣诞树</title><meta name="description" content="点亮一棵粒子圣诞树，旋转星光，轻点发现熊猫与节日礼物。">
+<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>粒子圣诞树</title><meta name="description" content="点亮一棵粒子圣诞树，旋转星光，轻点发现熊猫与节日礼物。">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'">
 <meta property="og:type" content="website"><meta property="og:locale" content="zh_CN">
 <meta property="og:title" content="粒子圣诞树 · 星光贺卡">
 <meta property="og:description" content="点亮圣诞树，轻点星光，让礼物飞向你。">
@@ -40,7 +41,7 @@
 .title {
   position: absolute;
   z-index: 1;
-  top: calc(var(--top-inset) + 12px);
+  top: calc(max(var(--top-inset), env(safe-area-inset-top, 0px)) + 12px);
   left: max(env(safe-area-inset-left), clamp(12px, 2.6vw, 32px));
   display: block;
   width: 31%;
@@ -77,6 +78,23 @@
 }
 .controls[hidden], .open-card[hidden] { display: none; }
 
+.gesture-hint, .intro-note {
+  position:absolute; left:50%; width:max-content; max-width:94vw; transform:translateX(-50%);
+  text-align:center; font-size:12px; line-height:20px; color:#e3d8ec;
+}
+.gesture-hint { bottom:100%; margin-bottom:9px; pointer-events:none; }
+.controls.active .gesture-hint { opacity:0; transition:opacity .45s 3s; }
+.intro-note { top:54px; z-index:4; }
+.controls.active .intro-note { display:none; }
+button.intro-sound {
+  display:inline-block; background:transparent; color:#c3b6cf; font-size:12px; padding:0 6px;
+  line-height:32px; margin:0; border:0;
+}
+.intro-note button:first-of-type { display:block; margin:auto; }
+button.intro-sound::after { border:0; }
+@media (min-width:1000px) and (min-aspect-ratio:4/3) {
+  .controls.active .gesture-hint { bottom:auto; top:100%; margin-top:8px; }
+}
 .transport {
   position: relative;
   display: flex;
@@ -262,12 +280,12 @@ button.style-choice[disabled] { opacity: 0.56; }
 }
 
 @media (max-height: 640px) {
-  .title { top: calc(var(--top-inset) + 8px); }
+  .title { top: calc(max(var(--top-inset), env(safe-area-inset-top, 0px)) + 8px); }
 }
 
 @media (min-width: 1000px) and (min-aspect-ratio: 4/3) {
   .screen { padding-bottom: 0; }
-  .title { top: 24px; }
+  .title { top: max(24px, env(safe-area-inset-top)); }
   .controls {
     position: absolute;
     top: 28px;
@@ -311,7 +329,7 @@ input.progress:focus-visible {outline:2px solid #fff1bc;outline-offset:2px;borde
   .scene.orbit-enabled {cursor:grab;}
   .scene.orbit-enabled.dragging {cursor:grabbing;}
 }
-.gesture-hint{position:absolute;bottom:100%;margin-bottom:8px;width:100%;color:#e7ddce;text-align:center;font-size:12px;pointer-events:none}.controls.active .gesture-hint{display:none}@media(prefers-reduced-motion:reduce){*,*::before{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+@media(prefers-reduced-motion:reduce){*,*::before{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 html, body { max-width: 100%; overflow-x: hidden; }
@@ -345,31 +363,34 @@ iframe, embed, object { max-width: 100%; }
   .setting-row, .settings select, .settings button { min-height: 44px; }
   input.progress { height: 44px; margin: -5px 0 -15px; }
 }
+#heartbeat[hidden]{display:none}.stage:has(#heartbeat:not([hidden])) .title{visibility:hidden}
 </style></head><body>
 <main class="screen">
   <section class="stage">
     <canvas id="scene" class="scene" aria-hidden="true"></canvas>
-    <img class="title" src="./assets/christmas-title-b86857afa052.webp" alt="圣诞快乐">
+    <canvas id="heartbeat" class="scene" hidden aria-hidden="true" style="pointer-events:none"></canvas>
+    <img class="title" src="./assets/christmas-title-b86857afa052.webp" alt="圣诞快乐（Merry Christmas）">
     <div id="message" class="stage-message loading" role="status">正在准备动画…</div>
     <div id="caption" aria-live="polite" aria-atomic="true" class="caption"></div>
   </section>
   <aside id="controls" class="controls" aria-label="播放与灯光">
-    <div class="gesture-hint">拖动旋转 · 双指缩放 · 轻点迸出礼物</div><div class="transport">
-      <button id="open-card" class="open-card" type="button" disabled>✦ 点亮圣诞树</button>
+    <div class="gesture-hint">拖动旋转 · 双指缩放 · 轻点放烟花 · 双击复位</div><div class="transport">
+      <button id="open-card" class="open-card" type="button" disabled><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0Q9 7 16 8Q9 9 8 16Q7 9 0 8Q7 7 8 0"/></svg> 点亮圣诞树</button>
       <button class="play" id="play"><span id="icon" aria-hidden="true"></span><span id="label"></span></button>
       <button id="lights-toggle" class="lights-toggle" aria-controls="lights-drawer" aria-expanded="false">灯光</button>
     </div>
+    <div class="intro-note">粒子将从树顶旋落成形<button id="intro-mute" type="button" class="intro-sound">开场铃音已开启 · 点击静音</button></div>
     <input type="range" class="progress" id="progress" min="0" max="400" step="1" value="0" aria-label="播放进度">
     <div id="lights-drawer" class="lights-drawer" aria-hidden="true"><div class="styles">
       <div id="selection-plate" class="selection-plate" aria-hidden="true"></div>
       <button class="style-choice" id="festive">彩灯</button>
-      
       <button class="style-choice" id="purple">紫星</button>
       <button class="style-choice" id="cyber">霓虹</button>
     </div><div class="settings">
       <label class="setting-row">辉光<input id="bloom" type="range" min="0" max="150" value="80"></label>
       <label class="setting-row">粒子画质<select id="quality"><option value="auto">自动</option><option value="low">低配</option><option value="high">高配</option></select></label>
       <label class="setting-row">自转<input id="spin" type="checkbox" checked></label>
+      <label class="setting-row">静音<input id="muted" type="checkbox"></label>
       <label class="setting-row">雪花<input id="snow" type="checkbox" checked></label>
       <label class="setting-row">音频律动<select id="audio-mode"><option value="off">关闭</option><option value="demo">内置节拍</option><option value="file">本地音乐</option><option value="mic">麦克风</option></select></label>
       <button type="button" id="choose-song" hidden>更换音乐</button>

@@ -81,4 +81,45 @@ class Playback {
   }
 }
 
-export { duration, clamp, mix, ramp, sample, photoFocus, Playback }
+// Real seconds, shared by the native controller, web controller and fireworks.
+const starTime = 3.4
+function openingAt(seconds,opened,reduced) {
+  if (!opened) return {reveal:0,lighting:0,flash:0}
+  if (reduced) return {reveal:1,lighting:1,flash:0}
+  return {
+    reveal:clamp(seconds/2),
+    lighting:clamp((seconds-2)/(starTime-2)),
+    flash:ramp(seconds,starTime-.05,starTime+.03)*(1-ramp(seconds,starTime+.03,starTime+.5))
+  }
+}
+
+function tapScene(page, x, y) {
+  const last = page.pendingTap
+  if (last) {
+    clearTimeout(last.timer)
+    page.pendingTap = null
+    if (Math.hypot(last.x-x,last.y-y)<32) {
+      page.orbitAngle=0
+      page.renderer.zoom=1
+      page.render()
+      return
+    }
+    last.fire()
+  }
+  const fire = () => {
+    page.pendingTap=null
+    if (!page.renderer || page.hidden || page.reduced || page.data.reduced) return
+    page.renderer.launch(x,y,page.frameMs>20)
+    page.effectUntil=Date.now()+4000
+    page.render()
+  }
+  page.pendingTap={x,y,fire,timer:setTimeout(fire,250)}
+}
+
+function cancelTap(page) {
+  clearTimeout(page.pendingTap?.timer)
+  page.pendingTap=null
+  page.effectUntil=0
+}
+
+export { openingAt, starTime, tapScene, cancelTap, duration, clamp, mix, ramp, sample, photoFocus, Playback }

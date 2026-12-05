@@ -68,15 +68,21 @@ class AudioInput {
     return this.bands
   }
 
-  sync(playing, seconds) {
+  sync(playing, seconds, muted = false) {
+    if (this.output) this.output.gain.value = muted ? 0 : 1
     if (!this.clip) return
     if (!playing) { this.stopSource(); return }
     if (this.source) return
     const node = this.ctx.createBufferSource()
     node.buffer = this.clip
     node.loop = true
-    node.connect(this.analyser || this.ctx.destination)
-    if (this.analyser) this.analyser.connect(this.ctx.destination)
+    if (!this.output) {
+      this.output = this.ctx.createGain()
+      this.output.gain.value = muted ? 0 : 1
+      this.output.connect(this.ctx.destination)
+      this.analyser?.connect(this.output)
+    }
+    node.connect(this.analyser || this.output)
     node.start(0, seconds % this.clip.duration)
     this.source = node
   }
@@ -96,4 +102,28 @@ class AudioInput {
     if (this.ctx.close) this.ctx.close()
   }
 }
-export { tuning, Rhythm, demoBands, AudioInput }
+// Audio is optional. Unsupported or blocked audio must never block the card.
+function ring(page, createContext) {
+  if (page.data.muted) return
+  try {
+    const ctx = page.bell || (page.bell = createContext())
+    ctx.resume?.()?.catch?.(()=>{})
+    ;[523.25,659.25,783.99,1046.5].forEach((hz,i)=>{
+      const start=ctx.currentTime+.24*i
+      const tone=ctx.createOscillator(), envelope=ctx.createGain()
+      tone.frequency.value=hz
+      envelope.gain.setValueAtTime(0,start)
+      envelope.gain.linearRampToValueAtTime(.054,start+.022)
+      envelope.gain.exponentialRampToValueAtTime(.0001,start+1.65)
+      tone.connect(envelope)
+      envelope.connect(ctx.destination)
+      tone.start(start)
+      tone.stop(start+1.7)
+    })
+  } catch (_) { stopBell(page) }
+}
+function stopBell(page) {
+  page.bell?.close?.()?.catch?.(()=>{})
+  page.bell=null
+}
+export { ring, stopBell, tuning, Rhythm, demoBands, AudioInput }

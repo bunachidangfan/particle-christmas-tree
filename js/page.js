@@ -1,6 +1,7 @@
+import { Heartbeat } from './heartbeat.js'
 import Renderer from './renderer.js'
-import { duration, clamp, ramp, sample, Playback } from './timeline.js'
-import { Rhythm, AudioInput, demoBands } from './rhythm.js'
+import { openingAt, tapScene, cancelTap, duration, clamp, ramp, sample, Playback } from './timeline.js'
+import { ring, stopBell, Rhythm, AudioInput, demoBands } from './rhythm.js'
 import config from './config.js'
 const {particleCount, playbackRate} = config
 const openingMs = 310
@@ -25,8 +26,8 @@ export default {
     error: '',
     caption: '',
     captionOpacity: 0,
-    style: 'festive',
-    styleIndex: 0,
+    style: 'purple', muted: false, reduced: false,
+    styleIndex: 1,
     quality: 'auto', snow: true, spin: true, bloom: 80, particleLimit: particleCount,
     audioMode: 'demo', audioStatus: '', drawerOpen: false,
     drawerDragging: false,
@@ -45,7 +46,7 @@ export default {
     const style = Object.prototype.hasOwnProperty.call(themes,requested) ? requested : this.data.style
     const numeric = (value, fallback, min, max) => value != null && value !== '' && Number.isFinite(Number(value))
       ? clamp(Number(value),min,max) : fallback
-    this.setData({ style, styleIndex:Object.keys(themes).indexOf(style),
+    this.setData({ muted:query.audio === 'off', style, styleIndex:Object.keys(themes).indexOf(style),
       bloom:Math.round(100*numeric(query.bloom,0.8,0,1.5)),
       particleLimit:Math.round(numeric(query.particles,particleCount,512,particleCount)),
       audioMode:query.audio === 'off' ? 'off' : 'demo' })
@@ -64,7 +65,7 @@ export default {
       const text = document.createElement('canvas')
       text.width=512
       text.height=128
-      this.renderer=new Renderer(this.canvas,text)
+      this.renderer=new Renderer(this.canvas,text,true)
       this.renderer.onTextureReady=()=>this.render()
       this.setData({ready:true,error:''})
       this.onResize()
@@ -80,6 +81,8 @@ export default {
   },
 
   onHide() {
+    cancelTap(this)
+    stopBell(this)
     this.hidden = true
     this.lastDraw = 0
     if (this.audio?.stream || this.micPending) this.selectAudio("off")
@@ -102,6 +105,8 @@ export default {
   },
 
   onUnload() {
+    cancelTap(this)
+    stopBell(this)
     this.destroyed = true
     this.audioToken++
     this.audio?.close()
@@ -137,6 +142,9 @@ export default {
       this.renderer.zoom = 1
       this.rhythm = new Rhythm()
     }
+    if (['idle','finished'].includes(this.playback.state)) ring(this,()=>new (window.AudioContext || window.webkitAudioContext)())
+    if (this.playback.state==='playing') stopBell(this)
+    cancelTap(this)
     this.playback.toggle(now)
     this.cancelFrame()
     this.render()
@@ -145,7 +153,9 @@ export default {
   setOption(key,value) {
     if (key === 'bloom') value = clamp(Number(value),0,150)
     else if (key === 'quality' && !['auto','low','high'].includes(value)) return
-    else if (!['bloom','quality','snow','spin'].includes(key)) return
+    else if (!['bloom','quality','snow','spin','muted','reduced'].includes(key)) return
+    if (key==='muted' && value) stopBell(this)
+    if (key==='reduced') this.renderer?.resetEffects()
     this.setData({[key]:value})
     this.render()
   },
@@ -229,9 +239,8 @@ export default {
       return
     }
     const p = e.changedTouches?.[0]
-    if (p && !g.pinch && !g.drag && Date.now()-g.start < 300 && Math.hypot(p.x-g.x,p.y-g.y)<=7 && this.renderer.canOrbit) {
-      this.renderer.launch(p.x,p.y, this.frameMs > 20)
-      this.render()
+    if (p && !g.pinch && !g.drag && Date.now()-g.start < 300 && Math.hypot(p.x-g.x,p.y-g.y)<=7) {
+      tapScene(this,p.x,p.y)
     }
     this.gesture = null
   },
@@ -296,7 +305,14 @@ export default {
     this.settleDrawer(this.data.drawerOffset < drawerTravel / 2)
   },
 
+  seekBy(seconds) {
+    const target=this.playback.time+seconds*playbackRate
+    this.finishSeek({detail:{value:target/duration*progressSteps}})
+  },
+
   previewSeek(event) {
+    cancelTap(this)
+    stopBell(this)
     this.audio?.stopSource()
     this.renderer?.resetEffects()
     this.seekPreview = duration * event.detail.value / progressSteps
@@ -305,6 +321,8 @@ export default {
   },
 
   finishSeek(event) {
+    cancelTap(this)
+    stopBell(this)
     const value = event.detail?.value
     const time = value == null ? this.seekPreview : duration * value / progressSteps
     if (time == null) return
@@ -321,24 +339,43 @@ export default {
     const time = this.seekPreview ?? this.playback.tick(now)
     const isIdle = this.playback.state === 'idle'
     this.idleTime = isIdle ? (now - this.idleSince) / 1000 % duration : 0
-    const intro = this.introOffset * (1 - ramp(time, 0, 8))
+    const intro = this.introOffset
     const seconds = time / playbackRate
-    const lighting = this.data.opened ? clamp(seconds / 0.92) : 0
-    const flash = ramp(seconds, 0.90, 0.98) * (1 - ramp(seconds, 0.98, 1.26))
+    const reduced = Boolean(this.reduced || this.data.reduced)
+    const {reveal,lighting,flash} = openingAt(seconds,this.data.opened,reduced)
+    const pointerDt = Math.min(.1,(now-(this.lastInteraction || now))/1000)
+    this.lastInteraction = now
+    const interacting = now < this.effectUntil || now < this.hoverUntil
+    const options = {...this.data, reduced, reveal, pointerDt}
+    if (reduced) Object.assign(options,{particleLimit:Math.min(2600,this.data.particleLimit),snow:false,spin:false})
     const active = this.seekPreview == null && (isIdle || this.playback.state === 'playing')
     const dt = active && this.lastDraw ? Math.min(0.12,(now-this.lastDraw)/1000) : 0
+    const effectDt = active ? dt : (now<this.effectUntil ? pointerDt : 0)
     this.lastDraw = active ? now : 0
-    this.audio?.sync(active && !isIdle,seconds)
+    this.audio?.sync(active && !isIdle,seconds,this.data.muted)
     if (dt > 0) {
       const bands = this.audio ? this.audio.sample(seconds) : this.data.audioMode === 'demo' ? demoBands(isIdle ? this.idleTime : seconds) : [0,0,0]
       this.rhythm.update(bands,dt)
     }
-    const options = this.reduced ? {...this.data, particleLimit:Math.min(2600,this.data.particleLimit),snow:false} : this.data
-    if (this.reduced) this.renderer.flashFrames = 0
-    this.renderer.draw(time, this.idleTime + intro, this.themeAt(now), lighting, this.reduced ? 0 : flash, this.orbitAngle,options,this.rhythm,dt)
+    const shots = config.shots
+    const firstHeart = shots.findIndex(shot => shot[1] === 'heart')
+    const start = firstHeart > 0 ? shots[firstHeart-1][0] : Infinity
+    const end = firstHeart > 0 ? shots.slice(firstHeart).find(shot => shot[1] !== 'heart')?.[0] : start
+    const inHeart = time >= start && time < end
+    const layer = document.getElementById('heartbeat')
+    layer.hidden = !inHeart
+    if (inHeart) {
+      this.heart ||= new Heartbeat(layer)
+      const opacity = ramp(time,start,start+.55)*(1-ramp(time,end-.55,end))
+      layer.style.opacity = opacity
+      this.heart.draw((time-start)/playbackRate,reduced,this.themeAt(now))
+      options.heartOpacity = opacity
+    } else if (this.heart) this.heart.previous = null
+    this.renderer.draw(time,this.idleTime+intro,this.themeAt(now),lighting,flash,this.orbitAngle,options,this.rhythm,effectDt)
+    if (inHeart) this.renderer.canOrbit=false
     this.syncControls(time)
     const themeMoving = this.themeSince > 0 && now < this.themeSince + themeMs
-    if (this.frame == null && (themeMoving || (this.seekPreview == null && (isIdle || this.playback.state === 'playing')))) {
+    if (this.frame == null && (interacting || themeMoving || (this.seekPreview == null && (isIdle || this.playback.state === 'playing')))) {
       this.frame = this.canvas.requestAnimationFrame(() => {
         const stamp = Date.now()
         if (this.previousFrame && stamp-this.previousFrame < 400) {
