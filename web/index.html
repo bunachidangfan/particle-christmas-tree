@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>粒子圣诞树 · 星光贺卡</title>
+  <meta name="description" content="点亮一棵 3D 星尘粒子圣诞树，自由环绕赏树、散开星海，点击悬浮拍立得相册与节日烟花。">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; object-src 'none'; base-uri 'self'">
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+</head>
+<body>
+  <main class="screen purple-theme">
+    <section class="stage">
+      <canvas id="scene" class="scene" aria-hidden="true"></canvas>
+      <canvas id="heartbeat" class="scene" hidden aria-hidden="true" style="pointer-events:none"></canvas>
+      <img class="title" src="./assets/christmas-title.png" alt="圣诞快乐（Merry Christmas）">
+      <div id="message" class="stage-message loading" role="status">正在准备星尘动画…</div>
+      <div id="caption" aria-live="polite" aria-atomic="true" class="caption"></div>
+      <div id="photo-hint" class="photo-hint" hidden>点击空白处或按 Esc 返回</div>
+    </section>
+
+    <aside id="controls" class="controls" aria-label="播放与主题控制">
+      <div class="gesture-hint">拖动 360° 环绕 · 轻点弹圣诞礼盒 · 点击拍立得放大 · 双击复位</div>
+      <div class="transport">
+        <button id="open-card" class="open-card" type="button" disabled>
+          <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0Q9 7 16 8Q9 9 8 16Q7 9 0 8Q7 7 8 0"/></svg>
+          点亮圣诞树
+        </button>
+        <button id="mode-toggle" class="mode-toggle" type="button" disabled>自由赏树</button>
+        <button class="play" id="play" type="button">
+          <span id="icon" class="icon icon-play" aria-hidden="true"></span>
+          <span id="label">播放贺卡</span>
+        </button>
+        <button class="scatter-btn" id="scatter-toggle" type="button" hidden>散开星海</button>
+        <button id="lights-toggle" class="lights-toggle" type="button" aria-controls="lights-drawer" aria-expanded="false" disabled>主题/灯光</button>
+      </div>
+
+      <div class="intro-note">
+        星光将从树底盘旋画树成形
+        <button id="intro-mute" type="button" class="intro-sound">开场铃音已开启 · 点击静音</button>
+      </div>
+
+      <div class="progress-wrap" id="progress-wrap">
+        <div class="progress-marks" aria-hidden="true">
+          <span class="progress-mark" style="left:63%"></span>
+          <span class="progress-mark" style="left:86%"></span>
+        </div>
+        <div id="seek-tip" class="seek-tip" aria-hidden="true"></div>
+        <input type="range" class="progress" id="progress" min="0" max="400" step="1" value="0" aria-label="播放进度">
+      </div>
+
+      <div id="lights-drawer" class="lights-drawer" aria-hidden="true">
+        <div class="styles">
+          <div id="selection-plate" class="selection-plate" aria-hidden="true"></div>
+          <button class="style-choice" id="festive" type="button">彩灯</button>
+          <button class="style-choice" id="purple" type="button">紫星</button>
+          <button class="style-choice" id="cyber" type="button">霓虹</button>
+        </div>
+        <div class="settings">
+          <label class="setting-row">辉光<input id="bloom" type="range" min="0" max="150" value="80"></label>
+          <label class="setting-row">粒子画质
+            <select id="quality">
+              <option value="auto">自动</option>
+              <option value="low">低配</option>
+              <option value="high">高配</option>
+            </select>
+          </label>
+          <label class="setting-row">自转<input id="spin" type="checkbox" checked></label>
+          <label class="setting-row">静音<input id="muted" type="checkbox"></label>
+          <label class="setting-row">雪花<input id="snow" type="checkbox" checked></label>
+          <label class="setting-row">音频律动
+            <select id="audio-mode">
+              <option value="off">关闭</option>
+              <option value="demo">内置节拍</option>
+              <option value="file">本地音乐</option>
+              <option value="mic">麦克风</option>
+            </select>
+          </label>
+          <button type="button" id="choose-song" hidden>更换音乐</button>
+          <input type="file" id="music-file" accept="audio/*,.wav,.mp3,.m4a" hidden>
+          <div class="audio-note" id="audio-status" role="status"></div>
+
+          <div class="setting-divider"></div>
+          <div class="setting-row photo-row">
+            <span>拍立得相册</span>
+            <div class="photo-actions">
+              <button type="button" id="choose-photos">自定义换图</button>
+              <button type="button" id="reset-photos" hidden>恢复默认</button>
+            </div>
+          </div>
+          <input type="file" id="photo-files" accept="image/*" multiple hidden>
+          <div class="audio-note" id="photo-status" role="status"></div>
+        </div>
+      </div>
+    </aside>
+  </main>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
