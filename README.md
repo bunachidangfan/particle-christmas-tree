@@ -1,6 +1,8 @@
 # 粒子圣诞树
 
-**运行 [打开圣诞树.py](打开圣诞树.py)** 即可在浏览器中打开最新版 3D 粒子圣诞树。Windows 已关联 Python 3 时可直接双击，也可在项目根目录运行 `python 打开圣诞树.py`（观看期间保持终端窗口打开）。
+**🎄 在线直接打开：[点击体验 3D 粒子圣诞树（紫星主题）](https://bunachidangfan.github.io/particle-christmas-tree/?style=purple)** · [霓虹主题](https://bunachidangfan.github.io/particle-christmas-tree/?style=cyber) · [彩灯主题](https://bunachidangfan.github.io/particle-christmas-tree/?style=classic)
+
+> 如需在本地离线预览，可下载仓库后运行 [打开圣诞树.py](打开圣诞树.py)（Windows 已关联 Python 3 时可直接双击，或在项目根目录运行 `python 打开圣诞树.py`）。
 
 基于 **Three.js + Vite** 构建的 6 层空间视觉交互圣诞树，支持 **62 秒贺卡剧情模式** 与 **自由赏树模式** 一键切换：
 1. **背景天幕层**：深蓝黑夜空 + 极淡流云与克制极光微韵 + 双层低饱和连绵远山剪影。
