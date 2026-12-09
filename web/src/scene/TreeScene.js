@@ -41,27 +41,33 @@ export class TreeScene {
     this.scene = new THREE.Scene()
     this.scene.background = new THREE.Color('#090a1a')
 
-    // 柔和光照专供 3D 立体圣诞礼盒呈现明暗层次（不影响粒子 ShaderMaterial）
-    this.scene.add(new THREE.AmbientLight(0xdce6ff, 0.78))
-    const keyLight = new THREE.DirectionalLight(0xfff4df, 1.35)
+    // 柔和冷暖双光源：主暖光凸显 3D 圣诞挂件与礼盒质感，极光背光勾勒挪威渔村与覆雪松林轮廓
+    this.scene.add(new THREE.AmbientLight(0xdce6ff, 0.92))
+    const keyLight = new THREE.DirectionalLight(0xfff4df, 1.48)
     keyLight.position.set(4, 8, 6)
     this.scene.add(keyLight)
+    const auroraRimLight = new THREE.DirectionalLight(0x98d8ff, 0.72)
+    auroraRimLight.position.set(-5, 6, -8)
+    this.scene.add(auroraRimLight)
 
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100)
     this.defaultCamPos = new THREE.Vector3(0, 0.55, 10.6)
     this.camera.position.copy(this.defaultCamPos)
 
-    // 带阻尼惯性的 360° 俯仰环绕控制器
+    // 带阻尼惯性的 360° 俯仰环绕控制器（放宽硬件极值，配合下方软边界弹性回弹模拟橡皮筋阻尼）
     this.controls = new OrbitControls(this.camera, canvas)
     this.controls.enableDamping = true
     this.controls.dampingFactor = 0.065
     this.controls.enablePan = false
-    this.controls.minDistance = 5.4
-    this.controls.maxDistance = 16.5
+    this.controls.minDistance = 4.4
+    this.controls.maxDistance = 18.8
     this.controls.minPolarAngle = Math.PI * 0.18
     this.controls.maxPolarAngle = Math.PI * 0.72
     this.controls.target.set(0, -0.1, 0)
     this.controls.update()
+    this._softMinDist = 5.4
+    this._softMaxDist = 16.2
+    this._camOffset = new THREE.Vector3()
 
     this.userOrbiting = false
     this.hasInteracted = false
@@ -92,7 +98,7 @@ export class TreeScene {
     this.gallery = new PolaroidGallery(onTextureReady)
     this.gifts = new GiftBoxes3D()
 
-    this.scene.add(this.aurora.mesh)
+    this.scene.add(this.aurora.group)
     this.scene.add(this.tree.points)
     this.scene.add(this.tree.reflectionPoints)
     this.scene.add(this.starRibbon.group)
@@ -166,7 +172,7 @@ export class TreeScene {
       this.gifts.launch(x, y, z, this.low || this.slow)
       const tapKinds = ['chrysanthemum', 'ring', 'heart']
       const kind = tapKinds[Math.floor(Math.random() * tapKinds.length)]
-      this.atmosphere.launchFirework(x, y, z - 0.6, kind, 0.66)
+      this.atmosphere.launchFirework(x, y, z - 0.6, kind, 1.18)
       this.burst.set(x, y, 0)
     }
     return { type: 'gift' }
@@ -178,8 +184,13 @@ export class TreeScene {
     this.burst.z = 1
   }
 
+  getRenderStats() {
+    const info = this.renderer.info.render
+    return { drawCalls: info.calls, triangles: info.triangles }
+  }
+
   draw({
-    time, idleTime, timeSec, theme, lighting, flash, options, rhythm, storyDt, uiDt
+    time, idleTime, ambientSec, storySec, theme, lighting, flash, options, rhythm, storyDt, uiDt, storyFxFade = 1
   }) {
     const storyMode = options.mode !== 'free'
     const low = options.quality === 'low' || (options.quality === 'auto' && this.slow)
@@ -189,8 +200,8 @@ export class TreeScene {
     }
 
     const [festive, purple, cyber] = theme
-    // 更新 3D 极光远山深空穹顶
-    this.aurora.update(timeSec, theme, this.camera)
+    // 氛围时钟更新 3D 弯月极光星海穹顶与拖尾流星（低配同步减载）
+    this.aurora.update(ambientSec, theme, this.camera, this.pixelRatio, low)
 
     const sceneState = storyMode
       ? sample(time)
@@ -208,11 +219,11 @@ export class TreeScene {
 
     const targetScatter = storyMode ? 0 : (options.scattered ? 1 : 0)
     const safeUiDt = Math.min(uiDt || 0.016, 0.05)
-    const safeStoryDt = Math.min(storyDt || 0, 0.05)
+    const safeStoryDt = Math.min(Math.max(storyDt || 0, 0), 0.05)
     this.scatterBlend += (targetScatter - this.scatterBlend) * (1 - Math.exp(-safeUiDt * 4.5))
     if (Math.abs(this.scatterBlend - targetScatter) < 0.002) this.scatterBlend = targetScatter
 
-    const rotationTime = storyMode ? time / duration : timeSec / 62
+    const rotationTime = storyMode ? time / duration : storySec / 62
     if (this.lastPhase == null) this.spinPhase += rotationTime
     else if (options.spin && !options.seeking && this.gallery.selectedIndex < 0 && safeStoryDt > 0) {
       this.spinPhase += storyMode ? (rotationTime - this.lastPhase) : (safeStoryDt / 62)
@@ -223,7 +234,7 @@ export class TreeScene {
       this.burst.z = Math.min(1, this.burst.z + safeUiDt / 1.45)
     }
 
-    // 电影级相机运镜与双击弹簧复位
+    // 电影级相机运镜、双击弹簧复位与缩放软边界橡皮筋回弹
     if (this.resettingCamera) {
       const k = 1 - Math.exp(-safeUiDt * 7.5)
       this.camera.position.lerp(this.defaultCamPos, k)
@@ -232,10 +243,20 @@ export class TreeScene {
         this.camera.position.copy(this.defaultCamPos)
         this.resettingCamera = false
       }
-    } else if (!this.userOrbiting && !options.reduced && this.gallery.selectedIndex < 0 && safeStoryDt > 0) {
-      // 轻柔的电影呼吸感慢摇
-      const sway = Math.sin(timeSec * 0.35) * 0.0005
-      this.camera.position.applyAxisAngle(this._upAxis, sway)
+    } else if (!this.userOrbiting) {
+      // 超出软缩放边界时柔和弹回舒适观景区间（橡皮筋阻尼感）
+      this._camOffset.subVectors(this.camera.position, this.controls.target)
+      const dist = this._camOffset.length()
+      if (dist < this._softMinDist || dist > this._softMaxDist) {
+        const clamped = clamp(dist, this._softMinDist, this._softMaxDist)
+        const nextDist = dist + (clamped - dist) * (1 - Math.exp(-safeUiDt * 10.5))
+        this._camOffset.multiplyScalar(nextDist / Math.max(0.001, dist))
+        this.camera.position.copy(this.controls.target).add(this._camOffset)
+      }
+      if (!options.reduced && this.gallery.selectedIndex < 0 && safeStoryDt > 0) {
+        const sway = Math.sin(storySec * 0.35) * 0.0005 * (safeStoryDt / 0.0167)
+        this.camera.position.applyAxisAngle(this._upAxis, sway)
+      }
     }
     this.controls.update()
 
@@ -246,9 +267,10 @@ export class TreeScene {
     this.bloomPass.strength = bloomSetting * (low ? 0.28 : 0.42) * (1 + 0.32 * peak * peak)
     this.bloomPass.radius = 0.58 + 0.12 * bloomSetting
 
-    // 开场 0-3.4s 领航星自底向上盘旋画树进度
+    // 开场 0-3.4s 领航星自底向上盘旋画树进度（采用 easeInOutSine 增强盘旋升腾仪式感）
     const seconds = time / config.playbackRate
-    const grow = !storyMode || options.reduced ? 1 : (options.opened ? clamp(seconds / starTime, 0, 1) : 0)
+    const rawGrow = !storyMode || options.reduced ? 1 : (options.opened ? clamp(seconds / starTime, 0, 1) : 0)
+    const grow = rawGrow <= 0 || rawGrow >= 1 ? rawGrow : (0.5 - 0.5 * Math.cos(Math.PI * rawGrow))
 
     // 更新 22,000 星尘粒子树
     const density = Math.min(options.particleLimit / config.particleCount, low ? 0.46 : 1)
@@ -285,9 +307,10 @@ export class TreeScene {
     ru.u_opacity.value = treeWeight * (1 - (options.heartOpacity || 0))
     this.tree.reflectionPoints.visible = ru.u_opacity.value > 0.01 && grow > 0.005
 
-    // 更新 3D 立体五角水晶领航星、极细螺旋光轨与冰湖倒影、18 颗彩球与树底 Merry Christmas 文字
+    // 更新 3D 立体五角水晶领航星、极细螺旋光轨与冰湖倒影、全套合批挂件与树底 Merry Christmas 文字
     this.starRibbon.update({
-      timeSec,
+      storySec,
+      ambientSec,
       seconds,
       spinAngle: turnAngle('tree', this.spinPhase),
       theme,
@@ -298,13 +321,14 @@ export class TreeScene {
       visibility: 1 - (options.heartOpacity || 0),
       bass,
       bloom: bloomSetting,
-      storyMode
+      storyMode,
+      pixelRatio: this.pixelRatio
     })
 
-    // 更新 3D 悬浮拍立得相册（随领航星自底向上浮现）
+    // 更新 3D 悬浮拍立得相册（绑定剧情时钟 storySec，暂停时静止；点击放大用 uiDt 响应）
     const cardFocus = this.gallery.update({
       time,
-      timeSec,
+      storySec,
       dt: safeUiDt,
       spinAngle: turnAngle('tree', this.spinPhase),
       scatter: storyMode ? (fromShape === 'cloud' && toShape === 'cloud' ? 1 : (fromShape === 'tree' && toShape === 'cloud' ? sceneState.amount : 0)) : this.scatterBlend,
@@ -317,12 +341,20 @@ export class TreeScene {
     // 更新 3D 立体圣诞礼盒弹跳
     this.gifts.update(safeUiDt, theme)
 
-    // 更新纯白三层景深飘雪、树身飘洒星尘、雪毯与 5 花型左右对称丝状烟花秀
+    // 计算相机在烟花平面 (z ≈ -3.5) 的真实横向可见半宽，供竖屏手机自适应不跑出屏幕
+    const distToFx = Math.max(6, this.camera.position.length() + 3.5)
+    const visibleHalfH = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5)) * distToFx
+    const visibleHalfW = visibleHalfH * this.camera.aspect
+
+    // 更新飘雪（氛围时钟）、星尘与 5 花型左右对称丝状大烟花秀（剧情淡出 + 竖屏自适应）
     this.atmosphere.update({
       seconds,
-      timeSec,
+      ambientSec,
+      storySec,
       storyDt: safeStoryDt,
       uiDt: safeUiDt,
+      storyFxFade,
+      visibleHalfW,
       theme,
       wind: treble * tuning.trebleSnow,
       snow: options.snow,

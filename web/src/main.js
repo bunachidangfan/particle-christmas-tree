@@ -122,9 +122,22 @@ let themeSince = 0
 let lastStamp = 0
 let rafId = null
 let domReady = false
+let ambientSec = 0
+let storySec = 0
+let storyTimeScale = 1
+let storyFxFade = 1
+let pausedByHide = false
+let lastHeartHidden = true
+let smoothFps = 60
+const drawOptions = Object.assign({}, state, { reveal: 0, heartOpacity: 0, seeking: false })
+
+function easeInOutCubic(t) {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
+}
 
 function themeAt(now) {
-  const blend = ramp(now, themeSince, themeSince + themeMs)
+  const raw = ramp(now, themeSince, themeSince + themeMs)
+  const blend = easeInOutCubic(raw)
   return themeFrom.map((v, i) => v + (themeTo[i] - v) * blend)
 }
 
@@ -196,7 +209,7 @@ function setData(patch) {
     dom.controls.classList.toggle('launching', state.opening)
     dom.play.disabled = !state.ready
     dom.modeToggle.disabled = !state.opened
-    dom.lightsToggle.disabled = !state.opened
+    dom.lightsToggle.disabled = !state.ready
     dom.progress.disabled = !state.ready || !state.opened
   }
 
@@ -364,6 +377,9 @@ function tick(stamp) {
   const deltaMs = lastStamp ? stamp - lastStamp : 16.7
   lastStamp = stamp
   const dt = Math.min(0.1, Math.max(0.001, deltaMs / 1000))
+  if (deltaMs > 1 && deltaMs < 250) {
+    smoothFps += (1000 / deltaMs - smoothFps) * 0.08
+  }
 
   if (deltaMs < 400) {
     scene.slow = qualityGuard.sample(deltaMs, now)
@@ -377,16 +393,38 @@ function tick(stamp) {
   const { reveal, lighting, flash } = openingAt(seconds, state.opened, state.reduced)
 
   const active = isFree || (seekPreview == null && (isIdle || playback.state === 'playing'))
-  audio?.sync(active && (!isIdle || isFree), isFree ? stamp / 1000 : seconds, state.muted)
+
+  // 双时钟：氛围时钟持续流动（雪花/星空/流星），剧情时钟通过 180ms 缓动平滑停驻（树/挂件/拍立得/星尘）
+  ambientSec += dt
+  const targetScale = active ? 1 : 0
+  if (state.reduced) {
+    storyTimeScale = targetScale
+  } else {
+    storyTimeScale += (targetScale - storyTimeScale) * (1 - Math.exp(-dt * 15))
+    if (Math.abs(storyTimeScale - targetScale) < 0.003) storyTimeScale = targetScale
+  }
+  const storyDt = dt * storyTimeScale
+  storySec += storyDt
+
+  // 暂停时将剧情烟花在约 0.35s 内平滑淡出，杜绝定格线条挂在天上
+  const targetFxFade = (isFree || (playback.state === 'playing' && seekPreview == null)) ? 1 : 0
+  const fxSpeed = targetFxFade > storyFxFade ? 5.5 : 3.2
+  storyFxFade += (targetFxFade - storyFxFade) * (1 - Math.exp(-dt * fxSpeed))
+  if (Math.abs(storyFxFade - targetFxFade) < 0.005) storyFxFade = targetFxFade
+
+  audio?.sync(active && (!isIdle || isFree), isFree ? ambientSec : seconds, state.muted)
   if (active) {
-    const sampleTime = isFree ? stamp / 1000 : (isIdle ? idleTime : seconds)
+    const sampleTime = isFree ? ambientSec : (isIdle ? idleTime : seconds)
     const bands = audio ? audio.sample(sampleTime) : (state.audioMode === 'demo' ? demoBands(sampleTime) : [0, 0, 0])
     rhythm.update(bands, dt)
   }
 
   const currentTheme = themeAt(now)
   const inHeart = !isFree && time >= heartStart && time < heartEnd
-  dom.heartbeat.hidden = !inHeart
+  if (lastHeartHidden !== !inHeart) {
+    lastHeartHidden = !inHeart
+    dom.heartbeat.hidden = lastHeartHidden
+  }
   let heartOpacity = 0
   let titleOpacity = 1
   if (inHeart) {
@@ -400,22 +438,24 @@ function tick(stamp) {
     heartOverlay.previous = null
   }
 
+  Object.assign(drawOptions, state)
+  drawOptions.reveal = reveal
+  drawOptions.heartOpacity = heartOpacity
+  drawOptions.seeking = seekPreview != null
+
   scene.draw({
     time,
     idleTime: idleTime + introOffset,
-    timeSec: stamp / 1000,
+    ambientSec,
+    storySec,
     theme: currentTheme,
     lighting,
     flash,
-    options: {
-      ...state,
-      reveal,
-      heartOpacity,
-      seeking: seekPreview != null
-    },
+    options: drawOptions,
     rhythm,
-    storyDt: active ? dt : 0,
-    uiDt: dt
+    storyDt,
+    uiDt: dt,
+    storyFxFade
   })
 
   if (state.cardFocused !== (scene.gallery.selectedIndex >= 0)) {
@@ -615,21 +655,35 @@ motion.addEventListener('change', applyMotion)
 document.addEventListener('visibilitychange', () => {
   hidden = document.hidden
   if (hidden) {
+    pausedByHide = playback.state === 'playing'
     stopBell(bellHolder)
     audio?.stopSource()
     playback.pause(Date.now())
+  } else if (pausedByHide) {
+    pausedByHide = false
+    lastStamp = 0
+    if (playback.state === 'paused' && state.mode === 'story') {
+      playback.toggle(Date.now())
+      syncControls(playback.time, state.titleOpacity)
+    }
   }
 })
 
 if (query.has('debug')) {
-  window.previewState = () => ({
-    ...state,
-    time: playback.time,
-    theme: themeAt(Date.now()),
-    low: Boolean(scene?.low),
-    dpr: scene?.pixelRatio,
-    selectedCard: scene?.gallery.selectedIndex ?? -1
-  })
+  window.previewState = () => {
+    const stats = scene?.getRenderStats() || { drawCalls: 0, triangles: 0 }
+    return {
+      ...state,
+      time: playback.time,
+      theme: themeAt(Date.now()),
+      low: Boolean(scene?.low),
+      dpr: scene?.pixelRatio,
+      fps: Math.round(smoothFps),
+      drawCalls: stats.drawCalls,
+      triangles: stats.triangles,
+      selectedCard: scene?.gallery.selectedIndex ?? -1
+    }
+  }
 }
 
 applyMotion()

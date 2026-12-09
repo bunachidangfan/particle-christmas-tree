@@ -268,7 +268,7 @@ export class PolaroidGallery {
     this.selectedIndex = -1
   }
 
-  update({ time, timeSec, dt, spinAngle, scatter, grow, photoVisibility, camera, storyMode }) {
+  update({ time, storySec, dt, spinAngle, scatter, grow, photoVisibility, camera, storyMode }) {
     const baseVis = storyMode ? photoVisibility : 1
     const safeDt = Math.min(dt || 0.016, 0.05)
     const smoothK = 1 - Math.exp(-safeDt * 8.5)
@@ -300,10 +300,10 @@ export class PolaroidGallery {
       const unborn = 1 - settled
 
       const sx = mix(tx, cx, scatter) * (1 + 0.24 * unborn)
-      const sy = mix(ty, cy, scatter) - 0.25 * unborn + Math.sin(timeSec * 1.15 + card.index * 1.7) * (0.06 + 0.12 * scatter)
+      const sy = mix(ty, cy, scatter) - 0.25 * unborn + Math.sin(storySec * 1.15 + card.index * 1.7) * (0.06 + 0.12 * scatter)
       const sz = mix(tz, cz, scatter) * (1 + 0.24 * unborn)
 
-      const rotY = spinAngle - 1.5 * unborn + scatter * Math.sin(timeSec * 0.4 + card.index) * 0.55
+      const rotY = spinAngle - 1.5 * unborn + scatter * Math.sin(storySec * 0.4 + card.index) * 0.55
       const cosR = Math.cos(rotY)
       const sinR = Math.sin(rotY)
       const wx = sx * cosR + sz * sinR
@@ -323,9 +323,9 @@ export class PolaroidGallery {
         root.quaternion.copy(this._tmpQuat).slerp(camera.quaternion, f)
       } else {
         root.rotation.set(
-          Math.sin(timeSec * 0.9 + card.index) * 0.06,
+          Math.sin(storySec * 0.9 + card.index) * 0.06,
           rotY + Math.atan2(sx, sz),
-          spot.tilt + Math.cos(timeSec * 0.8 + card.index) * 0.04
+          spot.tilt + Math.cos(storySec * 0.8 + card.index) * 0.04
         )
       }
 

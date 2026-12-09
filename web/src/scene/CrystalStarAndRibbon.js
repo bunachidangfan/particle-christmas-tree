@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { ribbonPoint } from './ParticleTree.js'
+import { ChristmasOrnaments } from './ChristmasOrnaments.js'
 import { clamp, ramp } from '../shared.js'
 
 // 程序化构建 3D 立体五角水晶树顶星
@@ -267,36 +268,50 @@ export class CrystalStarAndRibbon {
     this.reflRibbon = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(reflPts), 160, 0.012, 5, false), reflRibbonMat)
     this.ribbonGroup.add(this.mainRibbon, this.reflRibbon)
 
-    // 3. 18 颗精致低密度红/金/蓝立体彩球点缀（随领航星自底向上亮起）
-    this.baublesGroup = new THREE.Group()
+    // 3. 18 颗精致红/金/蓝立体彩球 + 鎏金挂帽合批为 2 个 InstancedMesh（原 36 Draw Call → 2 Draw Call）
     this.baubleGeo = new THREE.SphereGeometry(0.088, 12, 10)
-    this.baubles = BAUBLE_SPECS.map(([level, angle, colorIdx]) => {
-      const mat = new THREE.MeshStandardMaterial({
-        color: BAUBLE_COLORS[colorIdx],
-        roughness: 0.22,
-        metalness: 0.55,
-        emissive: BAUBLE_COLORS[colorIdx],
-        emissiveIntensity: 0.35,
-        transparent: true,
-        opacity: 0
-      })
-      const mesh = new THREE.Mesh(this.baubleGeo, mat)
-      const r = 2.24 * (1 - level) + 0.08
-      mesh.position.set(r * Math.cos(angle), -2.68 + 5.25 * level, r * Math.sin(angle))
-      this.baublesGroup.add(mesh)
-      return { mesh, mat, level }
+    this.baubleMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      roughness: 0.22,
+      metalness: 0.55,
+      emissive: '#3a2a38',
+      emissiveIntensity: 0.26
     })
-    this.ribbonGroup.add(this.baublesGroup)
+    this.baubleCapGeo = new THREE.CylinderGeometry(0.022, 0.026, 0.032, 8)
+    this.baubleCapMat = new THREE.MeshStandardMaterial({
+      color: '#f5d26a',
+      roughness: 0.25,
+      metalness: 0.85
+    })
+    this.baubleIM = new THREE.InstancedMesh(this.baubleGeo, this.baubleMat, BAUBLE_SPECS.length)
+    this.baubleCapIM = new THREE.InstancedMesh(this.baubleCapGeo, this.baubleCapMat, BAUBLE_SPECS.length)
+    this.baubleIM.frustumCulled = false
+    this.baubleCapIM.frustumCulled = false
+    this._baubleDummy = new THREE.Object3D()
+    this.baubles = BAUBLE_SPECS.map(([level, angle, colorIdx], idx) => {
+      const r = 2.24 * (1 - level) + 0.08
+      const pos = [r * Math.cos(angle), -2.68 + 5.25 * level, r * Math.sin(angle)]
+      this.baubleIM.setColorAt(idx, BAUBLE_COLORS[colorIdx])
+      return { pos, level }
+    })
+    if (this.baubleIM.instanceColor) this.baubleIM.instanceColor.needsUpdate = true
+    this.ribbonGroup.add(this.baubleIM, this.baubleCapIM)
+
+    // 3.5 全套北欧 3D 圣诞挂件（InstancedMesh 合批）与树底礼盒堆
+    this.ornaments = new ChristmasOrnaments()
+    this.ribbonGroup.add(this.ornaments.treeGroup)
+    this.group.add(this.ornaments.baseGiftsGroup)
+
     this.group.add(this.ribbonGroup)
 
-    // 4. 第 5 层：树底 Merry Christmas 衬线体手写渐显文字
+    // 4. 第 5 层：树底 Merry Christmas 衬线体手写渐显文字（抬高至 y=-1.94 彻底避开底部控制栏与前排礼盒）
     this.merryUniforms = {
       u_map: { value: this.merryTex },
       u_reveal: { value: 0 },
       u_opacity: { value: 0 }
     }
     this.merryMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(3.4, 0.64),
+      new THREE.PlaneGeometry(3.02, 0.56),
       new THREE.ShaderMaterial({
         vertexShader: merryVertex,
         fragmentShader: merryFragment,
@@ -306,11 +321,11 @@ export class CrystalStarAndRibbon {
         blending: THREE.AdditiveBlending
       })
     )
-    this.merryMesh.position.set(0, -2.42, 2.38)
+    this.merryMesh.position.set(0, -1.94, 2.52)
     this.group.add(this.merryMesh)
   }
 
-  update({ timeSec, seconds, spinAngle, theme, grow, opened, flash, treeWeight, visibility, bass, bloom, storyMode }) {
+  update({ storySec, ambientSec, seconds, spinAngle, theme, grow, opened, flash, treeWeight, visibility, bass, bloom, storyMode, pixelRatio = 1 }) {
     const [festive, purple, cyber] = theme
 
     const core = new THREE.Color(
@@ -327,10 +342,10 @@ export class CrystalStarAndRibbon {
     this.starUniforms.u_rimColor.value.copy(rim)
     this.starUniforms.u_flash.value = flash
 
-    // 领航星无缝对齐起飞点（修复首帧跳变）：首屏待机在 ribbonPoint(0) 正前方，点亮后沿螺旋升至树顶
+    // 领航星无缝对齐起飞点：开场待机柔和呼吸，点亮后沿螺旋以 easeInOutSine 优雅盘旋升顶
     const [s0x, s0y, s0z] = ribbonPoint(0, true, 0)
     if (!opened) {
-      this.starGroup.position.set(s0x, s0y + Math.sin(timeSec * 2.2) * 0.05, s0z)
+      this.starGroup.position.set(s0x, s0y + Math.sin(ambientSec * 2.2) * 0.05, s0z)
     } else if (grow < 0.995) {
       const [rx, ry, rz] = ribbonPoint(grow, true, 0)
       const cosR = Math.cos(spinAngle)
@@ -341,10 +356,11 @@ export class CrystalStarAndRibbon {
     }
 
     const starVis = treeWeight * visibility
-    const idlePulse = opened ? 1 : (0.68 + 0.32 * Math.sin(timeSec * 2.5))
+    const idlePulse = opened ? 1 : (0.68 + 0.32 * Math.sin(ambientSec * 2.5))
     this.starUniforms.u_opacity.value = starVis * idlePulse
-    this.starMesh.rotation.y = timeSec * (grow < 0.995 && opened ? 3.2 : 0.75)
-    this.starMesh.rotation.z = Math.sin(timeSec * 0.85) * 0.06
+    const starClock = opened ? storySec : ambientSec
+    this.starMesh.rotation.y = starClock * (grow < 0.995 && opened ? 3.2 : 0.75)
+    this.starMesh.rotation.z = Math.sin(starClock * 0.85) * 0.06
     const sScale = (opened && grow < 0.995 ? 0.72 : 1.0) * (1 + 0.07 * bass + 0.34 * flash)
     this.starMesh.scale.setScalar(sScale)
 
@@ -354,9 +370,9 @@ export class CrystalStarAndRibbon {
     this.flareSprite.scale.set(hScale, hScale, 1)
     this.starGroup.visible = starVis > 0.01
 
-    // 极细冷白主螺旋光轨与冰湖倒影同步生长
+    // 极细冷白主螺旋光轨与冰湖倒影同步生长（使用剧情时钟 storySec，暂停时静止）
     this.ribbonGroup.rotation.y = spinAngle
-    this.ribbonUniforms.u_time.value = timeSec
+    this.ribbonUniforms.u_time.value = storySec
     this.ribbonUniforms.u_lighting.value = opened ? grow : 0
     this.ribbonUniforms.u_opacity.value = treeWeight * visibility
     this.ribbonUniforms.u_colorA.value.setRGB(
@@ -366,20 +382,43 @@ export class CrystalStarAndRibbon {
     )
     this.ribbonUniforms.u_colorB.value.setRGB(1.0, 0.99, 1.0)
 
-    this.reflRibbonUniforms.u_time.value = timeSec
+    this.reflRibbonUniforms.u_time.value = storySec
     this.reflRibbonUniforms.u_lighting.value = opened ? grow : 0
     this.reflRibbonUniforms.u_opacity.value = treeWeight * visibility * 0.26
     this.reflRibbonUniforms.u_colorA.value.copy(this.ribbonUniforms.u_colorA.value)
     this.reflRibbonUniforms.u_colorB.value.copy(this.ribbonUniforms.u_colorB.value)
 
-    // 18 颗精致红/金/蓝彩球随领航星自底向上逐颗亮起
-    for (const b of this.baubles) {
+    // 18 颗彩球 + 鎏金挂帽随领航星自底向上弹性出场（InstancedMesh 合批）
+    const d = this._baubleDummy
+    const masterVis = opened ? treeWeight * visibility : 0
+    for (let i = 0; i < this.baubles.length; i++) {
+      const b = this.baubles[i]
       const lit = opened ? ramp(grow, b.level * 0.84, b.level * 0.84 + 0.12) : 0
-      const op = lit * treeWeight * visibility
-      b.mesh.visible = op > 0.02
-      b.mat.opacity = op
-      b.mesh.scale.setScalar(0.5 + 0.5 * lit)
+      const c1 = 1.42
+      const ease = lit <= 0 ? 0 : lit >= 1 ? 1 : (1 + (c1 + 1) * Math.pow(lit - 1, 3) + c1 * Math.pow(lit - 1, 2))
+      const s = ease * masterVis
+      if (s < 0.015) {
+        d.scale.setScalar(0)
+        d.updateMatrix()
+        this.baubleIM.setMatrixAt(i, d.matrix)
+        this.baubleCapIM.setMatrixAt(i, d.matrix)
+      } else {
+        d.position.set(b.pos[0], b.pos[1], b.pos[2])
+        d.rotation.set(0, 0, 0)
+        d.scale.setScalar(s)
+        d.updateMatrix()
+        this.baubleIM.setMatrixAt(i, d.matrix)
+
+        d.position.set(b.pos[0], b.pos[1] + 0.092 * s, b.pos[2])
+        d.updateMatrix()
+        this.baubleCapIM.setMatrixAt(i, d.matrix)
+      }
     }
+    this.baubleIM.instanceMatrix.needsUpdate = true
+    this.baubleCapIM.instanceMatrix.needsUpdate = true
+
+    // 更新树身全套 3D 圣诞挂件与树底环绕礼盒堆
+    this.ornaments.update({ storySec, grow, opened, treeWeight, visibility, pixelRatio })
 
     this.ribbonGroup.visible = opened && treeWeight * visibility > 0.01 && grow > 0.002
 
@@ -406,6 +445,9 @@ export class CrystalStarAndRibbon {
     this.reflRibbon.geometry.dispose()
     this.reflRibbon.material.dispose()
     this.baubleGeo.dispose()
-    this.baubles.forEach((b) => b.mat.dispose())
+    this.baubleMat.dispose()
+    this.baubleCapGeo.dispose()
+    this.baubleCapMat.dispose()
+    this.ornaments.dispose()
   }
 }
