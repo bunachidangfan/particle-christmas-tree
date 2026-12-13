@@ -96,3 +96,65 @@ test('seekLabel formats time and highlights blessing and heartbeat cues', () => 
   assert.ok(seekLabel(duration * 0.63).includes('金色祝福'))
   assert.ok(seekLabel(duration * 0.86).includes('片尾心跳'))
 })
+
+test('rapid theme changes preserve the mix and settle on the last selection', async () => {
+  const { ThemeSpring } = await import('../web/src/motion.mjs')
+  const spring = new ThemeSpring([1, 0, 0])
+  spring.select([0, 1, 0])
+  const mid = spring.advance(0.08, false).slice()
+  assert.ok(mid[0] > 0 && mid[1] > 0)
+  spring.select([0, 0, 1])
+  assert.deepEqual(spring.value, mid)
+  for (let i = 0; i < 30; i++) {
+    const colors = spring.advance(1 / 60, false)
+    assert.ok(Math.abs(colors.reduce((sum, x) => sum + x, 0) - 1) < 1e-8)
+    assert.ok(colors.every(x => x >= 0 && x <= 1))
+  }
+  assert.equal(spring.moving, false)
+  assert.deepEqual(spring.value, [0, 0, 1])
+  spring.select([1, 0, 0])
+  assert.deepEqual(spring.advance(0.01, true), [1, 0, 0])
+})
+
+test('render scheduling drops to 30 fps and wakes immediately for input', async () => {
+  const { FramePacer } = await import('../web/src/motion.mjs')
+  for (const refresh of [60, 90, 120, 144, 240]) {
+    const clock = new FramePacer()
+    for (const [phase, fps] of [60, 30, 60].entries()) {
+      let frames = 0
+      for (let i = 0; i < refresh; i++) {
+        const due = clock.due(1000 * (phase + i / refresh), fps)
+        if (!i) assert.equal(due, true)
+        if (due) frames++
+      }
+      assert.equal(frames, fps)
+    }
+  }
+})
+
+test('both snow budgets preserve foreground, midground and distant flakes', async () => {
+  const { snowLayer, snowCount } = await import('../web/src/scene/snow.mjs')
+  for (const low of [true, false]) {
+    const counts = [0, 0, 0]
+    for (let i = 0; i < snowCount(low); i++) counts[snowLayer(i)]++
+    assert.deepEqual(counts, low ? [396, 264, 44] : [720, 480, 80])
+  }
+})
+
+test('snow travel stays continuous and consistent across frame rates', async () => {
+  const { SnowWind } = await import('../web/src/scene/snow.mjs')
+  const travel = fps => {
+    const wind = new SnowWind()
+    const samples = []
+    for (let i = 1; i <= 62 * fps; i++) {
+      const before = wind.travel
+      const time = i / fps
+      const dx = wind.advance(time, 1 / fps, time > 10 ? 1 : 0) - before
+      assert.ok(Math.abs(dx) < 0.55 / fps)
+      if (i % fps === 0) samples.push(wind.travel)
+    }
+    return samples
+  }
+  const slow = travel(30), fast = travel(60)
+  assert.ok(slow.every((x, i) => Math.abs(x - fast[i]) < 0.015))
+})

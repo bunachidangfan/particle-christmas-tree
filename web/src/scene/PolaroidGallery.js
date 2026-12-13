@@ -36,7 +36,7 @@ function createFrameTexture(tag) {
   ctx.fillRect(28, 28, 456, 456)
 
   // 底部经典留白手写感编号
-  ctx.fillStyle = '#8b7b6b'
+  ctx.fillStyle = '#554535'
   ctx.font = '500 22px "PingFang SC", "Microsoft YaHei", sans-serif'
   ctx.textAlign = 'right'
   ctx.fillText(tag, w - 34, h - 42)
@@ -101,6 +101,7 @@ export class PolaroidGallery {
     this._tmpPos = new THREE.Vector3()
     this._tmpTarget = new THREE.Vector3()
     this._tmpCamForward = new THREE.Vector3()
+    this._cardNormal = new THREE.Vector3()
     this._tmpQuat = new THREE.Quaternion()
     this._tmpEuler = new THREE.Euler()
 
@@ -115,7 +116,7 @@ export class PolaroidGallery {
       const root = new THREE.Group()
 
       const frameTex = createFrameTexture(spot.tag)
-      const sideMat = new THREE.MeshBasicMaterial({ color: 0xe7dccb, transparent: true, opacity: 1 })
+      const sideMat = new THREE.MeshBasicMaterial({ color: 0x152849, transparent: true, opacity: 1 })
       const faceMat = new THREE.MeshBasicMaterial({ map: frameTex, transparent: true, opacity: 1 })
       const frameMesh = new THREE.Mesh(cardGeo, [sideMat, sideMat, sideMat, sideMat, faceMat, sideMat])
       frameMesh.userData.cardIndex = index
@@ -252,11 +253,11 @@ export class PolaroidGallery {
     const raycaster = new THREE.Raycaster()
     raycaster.setFromCamera({ x: ndcX, y: ndcY }, camera)
     const hits = raycaster.intersectObjects(this.pickables, false)
-    if (!hits.length) return -1
-    const idx = hits[0].object.userData.cardIndex
-    const card = this.cards[idx]
-    if (!card || !card.root.visible || card.faceMat.opacity < 0.15) return -1
-    return idx
+    for (const hit of hits) {
+      const card = this.cards[hit.object.userData.cardIndex]
+      if (card?.root.visible && card.faceMat.opacity >= 0.15) return card.index
+    }
+    return -1
   }
 
   select(index) {
@@ -268,16 +269,19 @@ export class PolaroidGallery {
     this.selectedIndex = -1
   }
 
-  update({ time, storySec, dt, spinAngle, scatter, grow, photoVisibility, camera, storyMode }) {
+  update({ time, storySec, dt, spinAngle, scatter, grow, snapFocus, photoVisibility, camera, storyMode }) {
     const baseVis = storyMode ? photoVisibility : 1
     const safeDt = Math.min(dt || 0.016, 0.05)
-    const smoothK = 1 - Math.exp(-safeDt * 8.5)
+    const smoothK = snapFocus ? 1 : 1 - Math.exp(-safeDt * 8.5)
 
     // 计算相机正前方特写世界坐标
     camera.getWorldDirection(this._tmpCamForward)
     const frontDist = Math.min(4.6, camera.position.length() * 0.48)
     const frontPos = this._tmpTarget.copy(camera.position).addScaledVector(this._tmpCamForward, frontDist)
 
+    // 以特写平面的可视宽高限定相纸尺寸，给上方探头和底部操作留白。
+    const frameHeight = 2 * frontDist * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
+    const focusScale = Math.min(2.15, frameHeight * 0.45, frameHeight * camera.aspect * 0.83)
     let maxFocus = 0
 
     this.cards.forEach((card) => {
@@ -295,8 +299,8 @@ export class PolaroidGallery {
       // 树形位置与散开星海位置插值（随领航星自底向上逐张浮现）
       const [tx, ty, tz] = spot.tree
       const [cx, cy, cz] = spot.cloud
-      const hNorm = Math.min(1, Math.max(0, (ty + 3.15) / 6.05))
-      const settled = ramp(grow, hNorm * 0.84, hNorm * 0.84 + 0.16)
+      const hNorm = Math.max(0, (ty + 2.78) / 5.74)
+      const settled = ramp(grow, hNorm, hNorm + 0.09)
       const unborn = 1 - settled
 
       const sx = mix(tx, cx, scatter) * (1 + 0.24 * unborn)
@@ -313,8 +317,7 @@ export class PolaroidGallery {
       root.position.lerpVectors(this._tmpPos, frontPos, f)
 
       // 朝向：平时略向外倾斜随树旋转，特写时严格正对相机
-      const idleScale = spot.scale * mix(1, 1.24, scatter)
-      const focusScale = Math.min(2.15, frontDist * 0.44)
+      const idleScale = spot.scale * mix(0.72, 1.08, scatter)
       root.scale.setScalar(mix(idleScale, focusScale, f))
 
       if (f > 0.005) {
@@ -330,12 +333,15 @@ export class PolaroidGallery {
       }
 
       const dimOthers = this.selectedIndex >= 0 && this.selectedIndex !== card.index ? 0.32 : 1
-      const alpha = settled * mix(baseVis * dimOthers, 1, f)
+      // 侧转至背面的照片自然隐去，避免只留下漂浮的矩形背板。
+      const toEye = this._tmpPos.subVectors(camera.position, root.position).normalize()
+      const facing = this._cardNormal.set(0, 0, 1).applyQuaternion(root.quaternion).dot(toEye)
+      const alpha = settled * mix(baseVis * dimOthers, 1, f) * ramp(facing, 0.22, 0.58)
       root.visible = alpha > 0.01
       card.faceMat.opacity = alpha
       card.sideMat.opacity = alpha
       card.photoMat.opacity = alpha
-      card.glowMat.opacity = alpha * mix(0.36, 0.62, f)
+      card.glowMat.opacity = alpha * mix(0.11, 0.16, f)
 
       // 仅在默认熊猫插画且特写时显示探头熊猫前景
       if (card.peekMesh) {

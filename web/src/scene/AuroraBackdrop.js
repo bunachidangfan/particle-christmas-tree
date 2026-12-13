@@ -100,16 +100,16 @@ const skyFragment = /* glsl */ `
   vec3 evalPolarAurora(float az, float el, float t) {
     // 底部主色（经典翡翠薄荷绿，随主题微调）
     vec3 colEmerald = vec3(0.14, 0.94, 0.58) * u_theme.x
-                    + vec3(0.16, 0.92, 0.68) * u_theme.y
+                    + vec3(0.62, 0.19, 0.94) * u_theme.y
                     + vec3(0.10, 0.94, 0.82) * u_theme.z;
     // 中段过渡色（冰极光青）
     vec3 colCyan    = vec3(0.16, 0.76, 0.88) * u_theme.x
-                    + vec3(0.20, 0.78, 0.98) * u_theme.y
+                    + vec3(0.46, 0.27, 1.0) * u_theme.y
                     + vec3(0.14, 0.84, 1.00) * u_theme.z;
     // 顶部上缘色（淡紫微韵，霓虹主题略增强洋红紫）
     vec3 colViolet  = vec3(0.46, 0.34, 0.86) * u_theme.x
                     + vec3(0.62, 0.34, 0.94) * u_theme.y
-                    + vec3(0.88, 0.22, 0.78) * u_theme.z;
+                    + vec3(0.17, 0.62, 1.0) * u_theme.z;
 
     vec3 acc = vec3(0.0);
 
@@ -150,11 +150,11 @@ const skyFragment = /* glsl */ `
     // 天顶墨蓝黑 → 中空午夜极夜蓝 → 地平线极冷寒靛蓝微光（三主题略带微妙底色呼吸）
     vec3 zenithCol = vec3(0.004, 0.008, 0.022);
     vec3 midCol    = vec3(0.008, 0.018, 0.048) * u_theme.x
-                   + vec3(0.010, 0.014, 0.052) * u_theme.y
+                   + vec3(0.019, 0.008, 0.055) * u_theme.y
                    + vec3(0.007, 0.015, 0.050) * u_theme.z;
     vec3 horCol    = vec3(0.024, 0.058, 0.102) * u_theme.x
-                   + vec3(0.026, 0.048, 0.112) * u_theme.y
-                   + vec3(0.018, 0.054, 0.118) * u_theme.z;
+                   + vec3(0.037, 0.017, 0.105) * u_theme.y
+                   + vec3(0.009, 0.082, 0.134) * u_theme.z;
 
     vec3 skyCol = mix(horCol, midCol, smoothstep(horizon, 0.18, el));
     skyCol = mix(skyCol, zenithCol, smoothstep(0.14, 0.62, el));
@@ -171,7 +171,7 @@ const skyFragment = /* glsl */ `
 
     // ==================== 2. 经典极夜极光（翡翠绿 → 冰青 → 上缘淡紫） ====================
     vec3 aurora = evalPolarAurora(az, el, u_time);
-    skyCol += aurora * 0.62;
+    skyCol += aurora * vec3(0.13, 0.18, 0.29);
 
     // ==================== 3. 锐利极夜繁星 + 十字星芒一等亮星 ====================
     vec2 starUv = vec2(az * 1.45, el * 2.15);
@@ -184,9 +184,12 @@ const skyFragment = /* glsl */ `
     skyCol += vec3(0.88, 0.94, 1.0) * stars * (1.0 + 0.65 * mwBand) * starMask * 0.78;
     skyCol += heroStars(starUv, u_time) * starMask * 0.78;
 
-    // 圣诞树正后方轻微柔和压暗 16%，进一步烘托银白粒子树冠与金色文字
-    float treeBackdrop = exp(-pow(az / 0.34, 2.0)) * exp(-pow((el - 0.05) / 0.28, 2.0));
-    skyCol *= (1.0 - 0.16 * treeBackdrop);
+    // 在树后铺一层冷蓝逆光，托出深色枝叶的轮廓。
+    vec2 back = vec2(az / 0.27, (el + 0.02) / 0.26);
+    vec3 halo = vec3(0.002, 0.032, 0.16) * u_theme.x
+              + vec3(0.044, 0.007, 0.151) * u_theme.y
+              + vec3(0.003, 0.061, 0.145) * u_theme.z;
+    skyCol += halo * exp(-dot(back, back));
 
     // ==================== 4. 宽柔过渡的深黑镜面夜地 ====================
     float groundMask = 1.0 - smoothstep(horizon - 0.075, horizon + 0.068, el);
@@ -196,7 +199,7 @@ const skyFragment = /* glsl */ `
       float mirrorFade = exp(-gDepth * 5.6);
       float ripple = 0.65 + 0.35 * sin(gDepth * 90.0 - u_time * 1.0 + noise(vec2(az * 12.0, gDepth * 18.0)) * 3.0);
       vec3 reflAur = evalPolarAurora(az, horizon + gDepth * 0.55, u_time);
-      blackGround += reflAur * mirrorFade * ripple * 0.10;
+      blackGround += reflAur * mirrorFade * ripple * 0.035;
     }
     float horizonFog = exp(-pow((el - horizon) / 0.065, 2.0)) * 0.14;
     vec3 fogCol = vec3(0.020, 0.042, 0.088);

@@ -35,6 +35,8 @@ export class TreeScene {
       powerPreference: 'high-performance',
       alpha: false
     })
+    // 统计整帧的场景、辉光和输出通道。
+    this.renderer.info.autoReset = false
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 0.92
 
@@ -99,7 +101,7 @@ export class TreeScene {
     this.gifts = new GiftBoxes3D()
 
     this.scene.add(this.aurora.group)
-    this.scene.add(this.tree.points)
+    this.scene.add(this.tree.crown, this.tree.points)
     this.scene.add(this.tree.reflectionPoints)
     this.scene.add(this.starRibbon.group)
     this.scene.add(this.atmosphere.group)
@@ -108,9 +110,9 @@ export class TreeScene {
 
     this.spinPhase = 0
     this.lastPhase = null
+    this.snapFocus = false
     this.scatterBlend = 0
     this.burst = new THREE.Vector3(0, 0, 1)
-    this._bgColor = new THREE.Color()
     this._rayPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0)
     this._raycaster = new THREE.Raycaster()
     this._hitVec = new THREE.Vector3()
@@ -124,9 +126,19 @@ export class TreeScene {
 
     this.camera.aspect = this.width / this.height
     const portrait = this.width < this.height
-    this.defaultCamPos.set(0, portrait ? 0.35 : 0.55, portrait ? 12.2 : 10.4)
+    // 留出礼盒与前排枝尖的透视余量，同时避开底部操作区。
+    const halfFov = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))
+    const fitWidth = 2.9 / (halfFov * this.camera.aspect) + 0.65
+    const fitHeight = 4.18 / (halfFov * Math.max(0.64, 1 - 136 / this.height))
+    const distance = Math.max(fitWidth, fitHeight)
+    this._resetTarget.y = -Math.min(0.86, 58 * distance * 2 * halfFov / this.height)
+    this.defaultCamPos.set(0, portrait ? 0.35 : 0.55, distance)
+    this._softMaxDist = Math.max(16.2, distance * 1.16)
+    this.controls.maxDistance = this._softMaxDist + 2.6
     if (!this.userOrbiting && !this.hasInteracted) {
+      this.controls.target.copy(this._resetTarget)
       this.camera.position.copy(this.defaultCamPos)
+      this.controls.update()
     }
     this.camera.updateProjectionMatrix()
 
@@ -179,6 +191,8 @@ export class TreeScene {
   }
 
   resetEffects() {
+    this.gallery.clearSelection()
+    this.snapFocus = true
     this.atmosphere.clearFireworks()
     this.gifts.clear()
     this.burst.z = 1
@@ -223,12 +237,13 @@ export class TreeScene {
     this.scatterBlend += (targetScatter - this.scatterBlend) * (1 - Math.exp(-safeUiDt * 4.5))
     if (Math.abs(this.scatterBlend - targetScatter) < 0.002) this.scatterBlend = targetScatter
 
-    const rotationTime = storyMode ? time / duration : storySec / 62
-    if (this.lastPhase == null) this.spinPhase += rotationTime
-    else if (options.spin && !options.seeking && this.gallery.selectedIndex < 0 && safeStoryDt > 0) {
-      this.spinPhase += storyMode ? (rotationTime - this.lastPhase) : (safeStoryDt / 62)
+    // 返回贺卡和松开进度条的第一帧只校准时钟，不把跳过的时长计入旋转。
+    const phase = time / duration
+    if (options.spin && this.gallery.selectedIndex < 0 && safeStoryDt > 0 && !options.seeking) {
+      if (!storyMode) this.spinPhase += safeStoryDt / (duration / config.playbackRate)
+      else if (this.lastPhase != null && !this.snapFocus) this.spinPhase += phase - this.lastPhase
     }
-    this.lastPhase = rotationTime
+    this.lastPhase = storyMode ? phase : null
 
     if (this.burst.z < 1) {
       this.burst.z = Math.min(1, this.burst.z + safeUiDt / 1.45)
@@ -280,7 +295,13 @@ export class TreeScene {
     const opening = storyMode ? 1 - ramp(time, 16, 21) : 1
     const finale = storyMode ? ramp(time, ...config.showPhotos) : 1
     u.u_turn.value.set(turnAngle(fromShape, this.spinPhase), turnAngle(toShape, this.spinPhase))
-    u.u_color.value.setRGB(sceneState.color[0], sceneState.color[1], sceneState.color[2])
+    // 主题也着色星云与祝福文字，旗帜使用粒子着色器内的固定颜色。
+    const [r, g, b] = sceneState.color
+    u.u_color.value.setRGB(
+      festive * r + purple * (0.62 + 0.18 * r) + cyber * (0.18 + 0.15 * r),
+      festive * g + purple * (0.24 + 0.18 * g) + cyber * (0.67 + 0.22 * g),
+      festive * b + (purple + cyber) * (0.91 + 0.09 * b)
+    )
     u.u_mix.value = sceneState.amount
     u.u_scatter.value = this.scatterBlend
     u.u_phase.value = (time + idleTime) / duration
@@ -305,6 +326,12 @@ export class TreeScene {
     ru.u_cyber.value = cyber
     ru.u_grow.value = grow
     ru.u_opacity.value = treeWeight * (1 - (options.heartOpacity || 0))
+    const crown = this.tree.crown
+    crown.visible = ru.u_opacity.value > 0.01 && grow > 0.01
+    crown.rotation.y = ru.u_turn.value
+    crown.material.uniforms.u_grow.value = grow
+    crown.material.uniforms.u_visibility.value = ru.u_opacity.value
+    crown.material.uniforms.u_theme.value.set(festive, purple, cyber)
     this.tree.reflectionPoints.visible = ru.u_opacity.value > 0.01 && grow > 0.005
 
     // 更新 3D 立体五角水晶领航星、极细螺旋光轨与冰湖倒影、全套合批挂件与树底 Merry Christmas 文字
@@ -317,6 +344,8 @@ export class TreeScene {
       grow,
       opened: options.opened || !storyMode,
       flash: storyMode ? flash : 0,
+      camera: this.camera,
+      reduced: options.reduced,
       treeWeight,
       visibility: 1 - (options.heartOpacity || 0),
       bass,
@@ -331,12 +360,18 @@ export class TreeScene {
       storySec,
       dt: safeUiDt,
       spinAngle: turnAngle('tree', this.spinPhase),
-      scatter: storyMode ? (fromShape === 'cloud' && toShape === 'cloud' ? 1 : (fromShape === 'tree' && toShape === 'cloud' ? sceneState.amount : 0)) : this.scatterBlend,
+      snapFocus: this.snapFocus || options.seeking,
+      scatter: storyMode
+        ? mix(Number(fromShape === 'cloud'), Number(toShape === 'cloud'), sceneState.amount)
+        : this.scatterBlend,
       grow,
       photoVisibility: sceneState.photoVisibility,
       camera: this.camera,
       storyMode
     })
+
+    this.snapFocus = false
+    this.bloomPass.strength *= 1 - 0.86 * cardFocus
 
     // 更新 3D 立体圣诞礼盒弹跳
     this.gifts.update(safeUiDt, theme)
@@ -363,9 +398,11 @@ export class TreeScene {
       pixelRatio: this.pixelRatio,
       storyMode,
       opened: options.opened || !storyMode,
+      grow,
       treeDriftOpacity: treeWeight * ramp(grow, 0.12, 0.55) * (1 - (options.heartOpacity || 0))
     })
 
+    this.renderer.info.reset()
     this.composer.render()
     return { cardFocus, low }
   }

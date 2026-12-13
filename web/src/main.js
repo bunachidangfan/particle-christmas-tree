@@ -1,4 +1,5 @@
 import './styles.css'
+import { ThemeSpring, FramePacer } from './motion.mjs'
 import { TreeScene } from './scene/TreeScene.js'
 import { HeartbeatOverlay } from './scene/HeartbeatOverlay.js'
 import {
@@ -9,7 +10,6 @@ import {
 const { particleCount, playbackRate } = config
 const openingMs = 310
 const progressSteps = 400
-const themeMs = 260
 const themes = { festive: [1, 0, 0], purple: [0, 1, 0], cyber: [0, 0, 1] }
 const themeOrder = ['festive', 'purple', 'cyber']
 
@@ -79,7 +79,6 @@ const state = {
   mode: 'story', // 'story' | 'free'
   scattered: false,
   style: initialStyle,
-  styleIndex: themeOrder.indexOf(initialStyle),
   bloom: Math.round(100 * numeric(query.get('bloom'), 0.8, 0, 1.5)),
   particleLimit: Math.round(numeric(query.get('particles'), particleCount, 512, particleCount)),
   quality: 'auto',
@@ -116,9 +115,11 @@ let seekPreview = null
 let idleSince = Date.now()
 let idleTime = 0
 let introOffset = 0
-let themeFrom = themes[state.style]
-let themeTo = themes[state.style]
-let themeSince = 0
+const theme = new ThemeSpring(themes[state.style])
+const pacer = new FramePacer()
+let interactiveUntil = 0
+let framesRendered = 0
+const wake = () => { interactiveUntil = performance.now() + 650 }
 let lastStamp = 0
 let rafId = null
 let domReady = false
@@ -131,15 +132,7 @@ let lastHeartHidden = true
 let smoothFps = 60
 const drawOptions = Object.assign({}, state, { reveal: 0, heartOpacity: 0, seeking: false })
 
-function easeInOutCubic(t) {
-  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
-}
 
-function themeAt(now) {
-  const raw = ramp(now, themeSince, themeSince + themeMs)
-  const blend = easeInOutCubic(raw)
-  return themeFrom.map((v, i) => v + (themeTo[i] - v) * blend)
-}
 
 function setData(patch) {
   Object.assign(state, patch)
@@ -148,6 +141,7 @@ function setData(patch) {
   domReady = true
 
   if (has('style')) {
+    if (all) dom.plate.style.transform = `translateX(${themeOrder.indexOf(state.style) * 100}%)`
     dom.screen.classList.toggle('purple-theme', state.style === 'purple')
     dom.screen.classList.toggle('cyber-theme', state.style === 'cyber')
   }
@@ -176,7 +170,12 @@ function setData(patch) {
   if (has('photoStatus')) dom.photoStatus.textContent = state.photoStatus
   if (has('customPhotos')) dom.resetPhotos.hidden = !state.customPhotos
 
-  if (has('icon')) dom.icon.className = 'icon icon-' + state.icon
+  if (has('icon')) {
+    dom.icon.className = 'icon icon-' + state.icon
+    if (state.opened && !state.reduced) {
+      dom.icon.animate?.([{ transform: 'scale(.7)' }, { transform: 'scale(1.06)', offset: 0.62 }, { transform: 'scale(1)' }], { duration: 250, easing: 'ease-out' })
+    }
+  }
   if (has('buttonLabel')) dom.label.textContent = state.buttonLabel
 
   if (has('mode', 'scattered', 'opened')) {
@@ -219,8 +218,11 @@ function setData(patch) {
     dom.drawer.inert = !state.drawerOpen
     dom.drawer.classList.toggle('expanded', state.drawerOpen)
     dom.gestureHint.style.visibility = state.drawerOpen ? 'hidden' : 'visible'
+    if (!state.drawerOpen) {
+      by('advanced').open = false
+      dom.drawer.scrollTop = 0
+    }
   }
-  if (has('styleIndex')) dom.plate.style.transform = `translateX(${state.styleIndex * 100}%)`
   if (has('style', 'ready', 'drawerOpen')) {
     for (const key of themeOrder) {
       const btn = dom.styles[key]
@@ -240,7 +242,7 @@ const bellHolder = {
 
 function openCard() {
   if (!state.ready || state.opened) return
-  setData({ opened: true, opening: true })
+  setData({ opened: true, opening: true, drawerOpen: false })
   togglePlayback()
   setTimeout(() => setData({ opening: false }), openingMs)
 }
@@ -333,11 +335,8 @@ async function selectAudio(mode, readFile) {
 
 function chooseStyle(style) {
   if (!themes[style] || style === state.style) return
-  const now = Date.now()
-  themeFrom = themeAt(now)
-  themeTo = themes[style]
-  themeSince = now
-  setData({ style, styleIndex: themeOrder.indexOf(style) })
+  theme.select(themes[style])
+  setData({ style })
   const url = new URL(location.href)
   url.searchParams.set('style', style === 'festive' ? 'classic' : style)
   history.replaceState(null, '', url)
@@ -373,6 +372,13 @@ const heartEnd = firstHeart > 0 ? shots.slice(firstHeart).find((s) => s[1] !== '
 function tick(stamp) {
   rafId = requestAnimationFrame(tick)
   if (hidden || !scene) return
+  const isFree = state.mode === 'free'
+  const isIdle = !isFree && playback.state === 'idle'
+  const live = isFree || playback.state === 'playing' || seekPreview != null ||
+    theme.moving || scene.userOrbiting || scene.resettingCamera || stamp < interactiveUntil
+  const previousFps = pacer.fps
+  if (!pacer.due(stamp, live ? 60 : 30)) return
+  framesRendered++
   const now = Date.now()
   const deltaMs = lastStamp ? stamp - lastStamp : 16.7
   lastStamp = stamp
@@ -381,12 +387,10 @@ function tick(stamp) {
     smoothFps += (1000 / deltaMs - smoothFps) * 0.08
   }
 
-  if (deltaMs < 400) {
+  // 仅在全速渲染时评估性能，节能限帧不触发自动降档。
+  if (live && previousFps === 60 && deltaMs < 400) {
     scene.slow = qualityGuard.sample(deltaMs, now)
   }
-
-  const isFree = state.mode === 'free'
-  const isIdle = !isFree && playback.state === 'idle'
   const time = isFree ? playback.time : (seekPreview ?? playback.tick(now))
   idleTime = isIdle ? ((now - idleSince) / 1000) % duration : 0
   const seconds = time / playbackRate
@@ -419,21 +423,24 @@ function tick(stamp) {
     rhythm.update(bands, dt)
   }
 
-  const currentTheme = themeAt(now)
+  if (theme.moving) {
+    const [, purple, ice] = theme.advance(dt, state.reduced)
+    dom.plate.style.transform = `translateX(${100 * (purple + 2 * ice)}%)`
+  }
+  const currentTheme = theme.value
   const inHeart = !isFree && time >= heartStart && time < heartEnd
   if (lastHeartHidden !== !inHeart) {
     lastHeartHidden = !inHeart
     dom.heartbeat.hidden = lastHeartHidden
   }
   let heartOpacity = 0
-  let titleOpacity = 1
+  const titleOpacity = isIdle ? 1 : 0
   if (inHeart) {
     heartOverlay ||= new HeartbeatOverlay(dom.heartbeat)
     const opacity = ramp(time, heartStart, heartStart + 0.55) * (1 - ramp(time, heartEnd - 0.55, heartEnd))
     dom.heartbeat.style.opacity = opacity
     heartOverlay.draw((time - heartStart) / playbackRate, state.reduced, currentTheme)
     heartOpacity = opacity * 0.86
-    titleOpacity = Math.round((1 - opacity) * 40) / 40
   } else if (heartOverlay) {
     heartOverlay.previous = null
   }
@@ -474,6 +481,7 @@ function init() {
     window.addEventListener('resize', resize)
     resize()
     setData({ ready: true, error: '' })
+    wake()
     rafId = requestAnimationFrame(tick)
   } catch (err) {
     console.error(err)
@@ -483,6 +491,15 @@ function init() {
     })
   }
 }
+
+// 暂停时仍即时响应相机、点按和设置。
+for (const event of ['pointerdown', 'pointerup', 'wheel', 'input', 'keydown']) {
+  window.addEventListener(event, wake, { passive: true, capture: true })
+}
+by('advanced').addEventListener('toggle', e => {
+  if (e.target.open && dom.drawer.scrollHeight > dom.drawer.clientHeight) dom.drawer.scrollTop = e.target.offsetTop - 8
+  else dom.drawer.scrollTop = 0
+})
 
 // 绑定 UI 交互
 dom.openCard.onclick = () => {
@@ -574,6 +591,7 @@ dom.progress.addEventListener('pointerdown', (e) => {
   if (dom.progress.disabled || e.button !== 0 || seekPointer !== undefined) return
   e.preventDefault()
   seekPointer = e.pointerId
+  dom.progress.classList.add('dragging')
   dom.progress.focus({ preventScroll: true })
   dom.progress.setPointerCapture(seekPointer)
   previewPointer(e)
@@ -585,6 +603,7 @@ function endSeek(e) {
   if (e.pointerId !== seekPointer) return
   if (e.type === 'pointerup') previewPointer(e)
   seekPointer = undefined
+  dom.progress.classList.remove('dragging')
   if (seekPreview != null) finishSeekVal(null)
 }
 dom.progress.addEventListener('pointerup', endSeek)
@@ -599,7 +618,11 @@ let tapTimer = null
 
 dom.canvas.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return
-  if (state.drawerOpen) setData({ drawerOpen: false })
+  if (state.drawerOpen) {
+    setData({ drawerOpen: false })
+    downPos = null
+    return
+  }
   downPos = { x: e.clientX, y: e.clientY, t: Date.now() }
 })
 dom.canvas.addEventListener('pointerup', (e) => {
@@ -631,7 +654,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (scene?.gallery.selectedIndex >= 0) scene.gallery.clearSelection()
     else if (state.drawerOpen) setData({ drawerOpen: false })
-  } else if (e.code === 'Space') {
+  } else if (e.code === 'Space' && !e.target.closest('summary, [role="switch"]')) {
     if (e.target.closest?.('button') && e.target.closest('button').id !== 'play') return
     e.preventDefault()
     if (!e.repeat) {
@@ -654,6 +677,8 @@ function applyMotion() {
 motion.addEventListener('change', applyMotion)
 document.addEventListener('visibilitychange', () => {
   hidden = document.hidden
+  lastStamp = 0
+  pacer.next = 0
   if (hidden) {
     pausedByHide = playback.state === 'playing'
     stopBell(bellHolder)
@@ -675,7 +700,11 @@ if (query.has('debug')) {
     return {
       ...state,
       time: playback.time,
-      theme: themeAt(Date.now()),
+      theme: theme.value.slice(),
+      framesRendered,
+      snowCount: scene?.atmosphere.snowPoints.visible ? scene.atmosphere.snowPoints.geometry.drawRange.count : 0,
+      fireworkVertices: scene?.atmosphere.fireworkLines.geometry.drawRange.count ?? 0,
+      targetFps: pacer.fps,
       low: Boolean(scene?.low),
       dpr: scene?.pixelRatio,
       fps: Math.round(smoothFps),

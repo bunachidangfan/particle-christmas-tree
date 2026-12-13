@@ -32,7 +32,7 @@
           <span id="label">播放贺卡</span>
         </button>
         <button class="scatter-btn" id="scatter-toggle" type="button" hidden>散开星海</button>
-        <button id="lights-toggle" class="lights-toggle" type="button" aria-controls="lights-drawer" aria-expanded="false" disabled>主题/灯光</button>
+        <button id="lights-toggle" class="lights-toggle" type="button" aria-controls="lights-drawer" aria-expanded="false" disabled>主题灯光</button>
       </div>
 
       <div class="intro-note">
@@ -50,46 +50,58 @@
       </div>
 
       <div id="lights-drawer" class="lights-drawer" aria-hidden="true">
-        <div class="styles">
+        <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+          <symbol id="winter-preview" viewBox="0 0 88 48">
+            <path fill="var(--pine)" d="M44 6Q41 17 32 21L37 22Q34 27 25 30L32 32Q26 39 16 41Q44 48 72 41Q62 39 56 32L63 30Q54 27 51 22L56 21Q47 17 44 6"/>
+            <path d="M44 9Q41 18 34 20M40 21Q35 28 28 29M34 32Q29 39 20 40M48 15L53 20M52 25L60 29M56 34L67 40" stroke="var(--frost)" stroke-width="1.8" stroke-linecap="round" fill="none"/>
+            <path d="M36 19Q44 24 52 19M30 29Q44 36 58 29M23 39Q44 46 65 39" stroke="var(--bulb)" stroke-dasharray="1 3.4" stroke-linecap="round" stroke-width="1.6" fill="none"/>
+            <path fill="var(--bulb)" d="M44 1L45.6 5L50 5.4L46.5 8.3L47.5 13L44 10.4L40.5 13L41.5 8.3L38 5.4L42.4 5Z"/>
+            <path stroke="#fff" stroke-width="1.4" stroke-linecap="round" d="M12 18h.2M25 8h.2M16 31h.2M69 22h.2M77 35h.2M62 12h.2"/>
+          </symbol>
+        </svg>
+        <div class="styles" role="group" aria-label="视觉主题">
           <div id="selection-plate" class="selection-plate" aria-hidden="true"></div>
-          <button class="style-choice" id="festive" type="button">彩灯</button>
-          <button class="style-choice" id="purple" type="button">紫星</button>
-          <button class="style-choice" id="cyber" type="button">霓虹</button>
+          <button class="style-choice" id="festive" type="button"><svg viewBox="0 0 88 48" aria-hidden="true"><use href="#winter-preview"/></svg>经典圣诞</button>
+          <button class="style-choice" id="purple" type="button"><svg viewBox="0 0 88 48" aria-hidden="true"><use href="#winter-preview"/></svg>紫晶星夜</button>
+          <button class="style-choice" id="cyber" type="button"><svg viewBox="0 0 88 48" aria-hidden="true"><use href="#winter-preview"/></svg>冰雪极光</button>
         </div>
         <div class="settings">
-          <label class="setting-row">辉光<input id="bloom" type="range" min="0" max="150" value="80"></label>
-          <label class="setting-row">粒子画质
-            <select id="quality">
-              <option value="auto">自动</option>
-              <option value="low">低配</option>
-              <option value="high">高配</option>
-            </select>
-          </label>
-          <label class="setting-row">自转<input id="spin" type="checkbox" checked></label>
-          <label class="setting-row">静音<input id="muted" type="checkbox"></label>
-          <label class="setting-row">雪花<input id="snow" type="checkbox" checked></label>
-          <label class="setting-row">音频律动
-            <select id="audio-mode">
-              <option value="off">关闭</option>
-              <option value="demo">内置节拍</option>
-              <option value="file">本地音乐</option>
-              <option value="mic">麦克风</option>
-            </select>
-          </label>
-          <button type="button" id="choose-song" hidden>更换音乐</button>
-          <input type="file" id="music-file" accept="audio/*,.wav,.mp3,.m4a" hidden>
-          <div class="audio-note" id="audio-status" role="status"></div>
+          <label class="setting-row">辉光强度<input id="bloom" type="range" min="0" max="150" value="80"></label>
+          <label class="setting-row">飘雪<input id="snow" type="checkbox" role="switch" checked></label>
+          <details id="advanced">
+            <summary>更多设置</summary>
+            <label class="setting-row">粒子画质
+              <select id="quality">
+                <option value="auto">自动</option>
+                <option value="low">低配</option>
+                <option value="high">高配</option>
+              </select>
+            </label>
+            <label class="setting-row">自转<input id="spin" type="checkbox" role="switch" checked></label>
+            <label class="setting-row">静音<input id="muted" type="checkbox" role="switch"></label>
+            <label class="setting-row">音频律动
+              <select id="audio-mode">
+                <option value="off">关闭</option>
+                <option value="demo">内置节拍</option>
+                <option value="file">本地音乐</option>
+                <option value="mic">麦克风</option>
+              </select>
+            </label>
+            <button type="button" id="choose-song" hidden>更换音乐</button>
+            <input type="file" id="music-file" accept="audio/*,.wav,.mp3,.m4a" hidden>
+            <div class="audio-note" id="audio-status" role="status"></div>
 
-          <div class="setting-divider"></div>
-          <div class="setting-row photo-row">
-            <span>拍立得相册</span>
-            <div class="photo-actions">
-              <button type="button" id="choose-photos">自定义换图</button>
-              <button type="button" id="reset-photos" hidden>恢复默认</button>
+            <div class="setting-divider"></div>
+            <div class="setting-row photo-row">
+              <span>拍立得相册</span>
+              <div class="photo-actions">
+                <button type="button" id="choose-photos">自定义换图</button>
+                <button type="button" id="reset-photos" hidden>恢复默认</button>
+              </div>
             </div>
-          </div>
-          <input type="file" id="photo-files" accept="image/*" multiple hidden>
-          <div class="audio-note" id="photo-status" role="status"></div>
+            <input type="file" id="photo-files" accept="image/*" multiple hidden>
+            <div class="audio-note" id="photo-status" role="status"></div>
+          </details>
         </div>
       </div>
     </aside>

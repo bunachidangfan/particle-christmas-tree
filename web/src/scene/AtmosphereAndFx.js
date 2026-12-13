@@ -1,86 +1,86 @@
 import * as THREE from 'three'
 import { config, clamp, mix, starTime } from '../shared.js'
 
-const FG_SNOW = 260
-const MID_SNOW = 1200
-const FAR_SNOW = 940
-const TOTAL_SNOW = FG_SNOW + MID_SNOW + FAR_SNOW
+import { snowCount, snowLayer, SnowWind } from './snow.mjs'
+
+const TOTAL_SNOW = snowCount(false)
 const DRIFT_DUST = 1600
 const FLOOR_COUNT = 1000
 
-// 1. 满屏明亮纯白三层景深飘雪：清晰自由飘落、柔和摇曳
+// 远处为轻缓雪点，近处为绕自身轴翻滚、轻微失焦的冰晶。
 const snowVertex = /* glsl */ `
   attribute vec4 a_seed;
-  attribute float a_layer; // 0=远景, 1=中景, 2=前景六角大雪片
+  attribute float a_layer;
   uniform float u_time;
-  uniform float u_wind;
+  uniform float u_travel;
   uniform float u_pixel;
   varying float v_alpha;
   varying float v_layer;
-  varying float v_rot;
+  varying vec2 v_spin;
+  varying float v_tilt;
 
   void main() {
-    float speed = a_layer > 1.5 ? (0.062 + a_seed.w * 0.036)
-                : a_layer > 0.5 ? (0.046 + a_seed.w * 0.044)
-                : (0.030 + a_seed.w * 0.032);
-    float fall = fract(a_seed.x + u_time * speed);
-    float sway = sin(a_seed.y * 6.2831 + u_time * (0.95 + 0.45 * a_layer) + fall * 5.8)
-               + 0.45 * cos(a_seed.z * 9.42 + u_time * 0.65 - fall * 3.4);
-    float zSpan = a_layer > 1.5 ? mix(1.8, 5.4, a_seed.z)
-                : a_layer > 0.5 ? mix(-3.2, 3.0, a_seed.z)
+    float depth = a_layer * 0.5;
+    float phase = a_seed.z * 6.283185;
+    float rate = mix(0.028, 0.065, depth) * (0.76 + 0.51 * a_seed.w);
+    float flutter = u_time * (0.64 + 0.81 * a_seed.y) + phase;
+    // 纵向扰动的最大导数小于最小下落速度，保持持续下落。
+    float life = a_seed.x + u_time * rate + 0.083 * rate * sin(flutter);
+    float fall = fract(life);
+    float cycle = floor(life);
+    float zSpan = a_layer > 1.5 ? mix(1.9, 5.2, a_seed.z)
+                : a_layer > 0.5 ? mix(-3.0, 1.8, a_seed.z)
                 : mix(-8.8, -3.2, a_seed.z);
-    float xSpan = a_layer > 1.5 ? 9.6 : a_layer > 0.5 ? 13.6 : 18.2;
-    vec3 p = vec3(
-      (a_seed.y - 0.5) * xSpan + sway * (0.34 + 0.65 * u_wind),
-      (0.5 - fall) * 11.4,
-      zSpan
-    );
-
-    vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
+    float xSpan = mix(18.2, 10.6, depth);
+    float y = (0.5 - fall) * 12.0;
+    float wave = 0.24 * sin(u_time * 0.48 + y * 0.37 + zSpan * 0.41);
+    float eddy = sin(flutter) * (0.04 + 0.14 * a_seed.x) + 0.06 * sin(flutter * 1.89);
+    float dx = (u_travel + wave + eddy) * (0.58 + 0.55 * depth);
+    float x = (fract(a_seed.y + cycle * 0.618034 + dx / xSpan) - 0.5) * xSpan;
+    vec4 mvPos = modelViewMatrix * vec4(x, y, zSpan + 0.09 * cos(flutter), 1.0);
     gl_Position = projectionMatrix * mvPos;
 
-    float fade = smoothstep(0.0, 0.07, fall) * (1.0 - smoothstep(0.90, 1.0, fall));
+    float fade = smoothstep(0.0, 0.08, fall) * (1.0 - smoothstep(0.9, 1.0, fall));
+    fade *= 1.0 - smoothstep(0.44, 0.50, abs(x) / xSpan);
+    float turn = phase + u_time * (a_seed.x - 0.5) * 1.4 + 0.39 * sin(flutter);
+    v_spin = vec2(cos(turn), sin(turn));
+    v_tilt = 0.42 + 0.58 * abs(cos(flutter * 0.81 + turn));
     v_layer = a_layer;
-    v_rot = u_time * (0.65 + a_seed.w * 1.1) + a_seed.x * 6.2831;
-    v_alpha = fade * (a_layer > 1.5 ? (0.58 + 0.22 * a_seed.w) : a_layer > 0.5 ? (0.64 + 0.24 * a_seed.w) : (0.40 + 0.28 * a_seed.w));
-
-    float baseSize = a_layer > 1.5 ? (5.6 + 3.6 * a_seed.w)
-                   : a_layer > 0.5 ? (3.0 + 2.2 * a_seed.w)
-                   : (1.6 + 1.3 * a_seed.w);
-    gl_PointSize = min(baseSize * (10.5 / max(1.8, -mvPos.z)) * u_pixel, 18.0 * u_pixel);
+    float alpha = a_layer > 1.5 ? 0.52 : a_layer > 0.5 ? 0.48 : 0.31;
+    v_alpha = fade * alpha * (0.71 + 0.38 * a_seed.w) * (0.82 + 0.18 * v_tilt);
+    float size = a_layer > 1.5 ? 6.0 + 4.2 * a_seed.w
+               : a_layer > 0.5 ? 2.7 + 2.2 * a_seed.w : 1.5 + 1.35 * a_seed.w;
+    gl_PointSize = clamp(size * 11.5 / max(1.8, -mvPos.z), 1.0, 15.0) * u_pixel;
   }
 `
 
 const snowFragment = /* glsl */ `
   varying float v_alpha;
   varying float v_layer;
-  varying float v_rot;
+  varying vec2 v_spin;
+  varying float v_tilt;
 
   void main() {
     vec2 p = gl_PointCoord * 2.0 - 1.0;
-    float r = length(p);
-    if (r > 1.0) discard;
-
+    float r2 = dot(p, p);
+    if (r2 > 1.0) discard;
     float shape;
     if (v_layer > 1.5) {
-      // 前景柔和六角冰晶雪片
-      float c = cos(v_rot), s = sin(v_rot);
-      vec2 rp = vec2(c * p.x - s * p.y, s * p.x + c * p.y);
-      float angle = atan(rp.y, rp.x);
-      float hex = 0.54 + 0.46 * pow(abs(cos(angle * 3.0)), 1.7);
-      float crystal = smoothstep(hex * 0.94, hex * 0.20, r);
-      float softCore = exp(-2.8 * r * r) * 0.72;
-      shape = max(crystal * 0.88, softCore) * (1.0 - smoothstep(0.78, 1.0, r));
+      vec2 q = vec2(dot(p, v_spin), dot(p, vec2(-v_spin.y, v_spin.x)) / v_tilt);
+      float arm = abs(cos(3.0 * atan(q.y, q.x + 0.00001)));
+      float edge = 0.37 + 0.58 * arm * arm;
+      float crystal = 1.0 - smoothstep(edge * 0.24, edge, length(q));
+      shape = 0.58 * crystal + 0.39 * exp(-3.4 * r2);
     } else {
-      // 明亮晶莹纯白圆雪粒
-      shape = (0.85 * exp(-3.0 * r * r) + 0.25 * smoothstep(0.95, 0.3, r)) * (1.0 - smoothstep(0.65, 1.0, r));
+      shape = exp(-3.5 * r2);
     }
-    gl_FragColor = vec4(vec3(0.98, 0.99, 1.0), clamp(shape * v_alpha, 0.0, 1.0));
+    gl_FragColor = vec4(0.87, 0.94, 1.0, shape * v_alpha * (1.0 - smoothstep(0.68, 1.0, r2)));
   }
 `
 
 // 2. 树身与光轨持续飘洒下落的自由星尘粒子
 const driftVertex = /* glsl */ `
+  uniform float u_grow;
   attribute vec4 a_seed;
   uniform float u_time;
   uniform float u_wind;
@@ -106,7 +106,8 @@ const driftVertex = /* glsl */ `
     gl_Position = projectionMatrix * mvPos;
 
     float env = smoothstep(0.0, 0.14, life) * (1.0 - smoothstep(0.65, 1.0, life));
-    v_alpha = env * u_opacity * (0.48 + 0.42 * a_seed.w);
+    float sourceLevel = (startY + 2.78) / 5.74;
+    v_alpha = env * u_opacity * (0.32 + 0.32 * a_seed.w) * smoothstep(sourceLevel, sourceLevel + 0.045, u_grow);
 
     vec3 cClassic = mix(vec3(1.0, 0.94, 0.78), vec3(0.85, 0.97, 1.0), a_seed.w);
     vec3 cPurple = mix(vec3(0.92, 0.84, 1.0), vec3(1.0, 0.72, 0.92), a_seed.w);
@@ -232,12 +233,9 @@ const HIGHLIGHT_CUES = [
   [starTime + 0.9, -4.5, 2.7, -3.9, 1.54, 'vortex', 3],
   [titleSec, -3.9, 3.0, -3.6, 1.68, 'chrysanthemum', 0],
   [titleSec + 0.3, 3.9, 3.1, -3.6, 1.68, 'heart', 4],
-  [finaleSec - 0.5, -4.3, 3.5, -3.5, 1.92, 'willow', 5],
-  [finaleSec - 0.1, 4.3, 3.6, -3.5, 1.92, 'willow', 5],
-  [finaleSec + 0.25, -3.5, 3.9, -3.7, 1.98, 'willow', 5],
-  [finaleSec + 0.45, 3.5, 3.9, -3.7, 1.98, 'willow', 5],
-  [finaleSec + 0.75, -3.9, 2.9, -3.4, 1.62, 'vortex', 0],
-  [finaleSec + 0.95, 3.9, 3.0, -3.4, 1.62, 'heart', 4]
+  // 错开两侧金柳，最后一秒留给树和祝福。
+  [finaleSec - 1.1, -4.7, 3.55, -3.5, 1.60, 'willow', 5],
+  [finaleSec - 0.42, 4.7, 3.35, -3.5, 1.50, 'willow', 5]
 ]
 
 const MAX_LINE_VERTS = 28000 // 每条线段 2 顶点，支持多朵宏伟高密度流光大烟花同时盛放
@@ -247,7 +245,7 @@ export class AtmosphereAndFx {
   constructor() {
     this.group = new THREE.Group()
 
-    // 1. 满屏明亮纯白三层景深飘雪
+    this.wind = new SnowWind()
     const snowSeeds = new Float32Array(TOTAL_SNOW * 4)
     const snowLayers = new Float32Array(TOTAL_SNOW)
     for (let i = 0; i < TOTAL_SNOW; i++) {
@@ -255,7 +253,7 @@ export class AtmosphereAndFx {
       snowSeeds[i * 4 + 1] = Math.random()
       snowSeeds[i * 4 + 2] = Math.random()
       snowSeeds[i * 4 + 3] = Math.random()
-      snowLayers[i] = i < FG_SNOW ? 2 : i < FG_SNOW + MID_SNOW ? 1 : 0
+      snowLayers[i] = snowLayer(i)
     }
     const snowGeo = new THREE.BufferGeometry()
     snowGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TOTAL_SNOW * 3), 3))
@@ -264,7 +262,7 @@ export class AtmosphereAndFx {
     snowGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 30)
     this.snowUniforms = {
       u_time: { value: 0 },
-      u_wind: { value: 0 },
+      u_travel: { value: 0 },
       u_pixel: { value: 1 }
     }
     this.snowPoints = new THREE.Points(snowGeo, new THREE.ShaderMaterial({
@@ -286,6 +284,7 @@ export class AtmosphereAndFx {
     driftGeo.setAttribute('a_seed', new THREE.BufferAttribute(driftSeeds, 4))
     driftGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 22)
     this.driftUniforms = {
+      u_grow: { value: 0 },
       u_time: { value: 0 },
       u_wind: { value: 0 },
       u_pixel: { value: 1 },
@@ -379,7 +378,7 @@ export class AtmosphereAndFx {
     this.autoTimer = 0
   }
 
-  update({ seconds, ambientSec, storySec, storyDt, uiDt, storyFxFade = 1, visibleHalfW = 5.6, theme, wind, snow, low, reduced, pixelRatio, storyMode, opened, treeDriftOpacity = 1 }) {
+  update({ seconds, ambientSec, storySec, storyDt, uiDt, storyFxFade = 1, visibleHalfW = 5.6, theme, wind, snow, low, reduced, pixelRatio, storyMode, opened, grow, treeDriftOpacity = 1 }) {
     const [festive, purple, cyber] = theme
     const tint = new THREE.Color(
       0.68 * festive + 0.74 * purple + 0.54 * cyber,
@@ -389,12 +388,14 @@ export class AtmosphereAndFx {
 
     // 氛围时钟：纯白三层景深飘雪（暂停时依然轻盈飘落）
     this.snowUniforms.u_time.value = ambientSec
-    this.snowUniforms.u_wind.value = wind
+    this.snowUniforms.u_travel.value = this.wind.advance(ambientSec, uiDt, wind)
     this.snowUniforms.u_pixel.value = pixelRatio
-    this.snowPoints.visible = snow && !reduced
-    this.snowPoints.geometry.setDrawRange(0, low ? Math.floor(TOTAL_SNOW * 0.55) : TOTAL_SNOW)
+    // 系统减少动态效果时默认关闭，允许用户手动打开。
+    this.snowPoints.visible = snow
+    this.snowPoints.geometry.setDrawRange(0, snowCount(low))
 
     // 剧情时钟：树身与光轨自由飘洒星尘（暂停时随剧情平滑停驻）
+    this.driftUniforms.u_grow.value = grow
     this.driftUniforms.u_time.value = storySec
     this.driftUniforms.u_wind.value = wind
     this.driftUniforms.u_pixel.value = pixelRatio
@@ -448,8 +449,8 @@ export class AtmosphereAndFx {
     let lineVerts = 0
     let headCount = 0
     let remaining = low ? 4 : 6
-    const segs = low ? 6 : 10
-    const brightness = low ? 0.86 : 1.12
+    const segs = low ? 5 : 7
+    const brightness = low ? 0.72 : 0.82
 
     const pushSeg = (x1, y1, z1, x2, y2, z2, r1, g1, b1, r2, g2, b2) => {
       if (lineVerts + 2 > MAX_LINE_VERTS) return
@@ -472,7 +473,7 @@ export class AtmosphereAndFx {
 
     const burst = (age, x, y, z, size, kind, palIdx, fadeMul = 1) => {
       if (remaining <= 0 || fadeMul <= 0.01) return
-      const maxLife = kind === 'willow' ? 3.85 : 2.85
+      const maxLife = kind === 'willow' ? 2.0 : 2.85
       if (age < -0.5 || age >= maxLife) return
       remaining--
 
@@ -502,7 +503,7 @@ export class AtmosphereAndFx {
       for (let i = 0; i < rays; i++) {
         const s1 = Math.sin(i * 78.233 + x * 42 + y * 13) * 43758.5453
         const r = s1 - Math.floor(s1)
-        const life = (kind === 'willow' ? 2.65 : 1.80) + 0.95 * r
+        const life = kind === 'willow' ? 1.42 + 0.58 * r : 1.80 + 0.95 * r
         if (age >= life) continue
 
         let dx, dy, dz
@@ -554,7 +555,7 @@ export class AtmosphereAndFx {
 
         const [headC, tailC] = palette[i % palette.length]
         const fade = Math.min(1, (life - age) * 1.4) * (0.82 + 0.18 * Math.cos(age * 16 + i)) * mix(0.5, 1, clamp(age * 14)) * fadeMul
-        const dtStep = kind === 'willow' ? 0.088 : 0.058
+        const dtStep = kind === 'willow' ? 0.062 : 0.048
 
         let px0 = 0, py0 = 0, pz0 = 0
         for (let k = 0; k <= segs; k++) {
